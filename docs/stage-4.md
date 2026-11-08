@@ -20,7 +20,7 @@ sleep 90 && .venv/Scripts/python eval/eta_accuracy.py --minutes 30
 ## Acceptance
 - Unit tests (hand-computed map-matching and ETA cases): geo 5/5, eta 12/12, api 8/8. PASS.
 - Live: with the simulator running, `/api/etas?stop_id=15` listed all 10 jeeps in ETA order. PASS.
-- **ETA MAE ≤ 2 min over a 30-min synthetic run: PENDING.** The first attempt (2026-11-06) was killed about 7 minutes in because the PC ran out of memory. Result to be recorded here.
+- **ETA MAE ≤ 2 min over a 30-min synthetic run: PASS (2026-11-08).** MAE = **0.88 min**, p90 absolute error 2.31 min. 10 jeeps, 3432 of 3958 predictions matched to simulator ground truth (the rest had no recorded arrival before the run ended). The first attempt (2026-11-06) ran out of memory about 7 minutes in.
 
 ## Known gaps
 - In a browser check, one ETA dropped from 4 to 2 min within 12 s. This was traced to dwell samples dragging down the segment EWMA and fixed after the final review (stopped jeeps no longer feed segment speed).
