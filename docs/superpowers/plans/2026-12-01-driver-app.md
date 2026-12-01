@@ -19,7 +19,7 @@
 - Every fix is written to the outbox **before** publishing; `seq` never repeats, including after a reinstall.
 - Secrets (token, SMS key) are entered on the phone and never logged or committed. `android/driver/local.properties` and `app/build/` are gitignored.
 - The dev CA (`infra/certs/ca.crt`) is bundled in the app at build time and never committed under `android/`. `ca.key` is never copied anywhere.
-- Server serves the demo from the user's laptop on a classmate's phone hotspot: the broker certificate must contain the laptop's IP on that hotspot (Task 1).
+- Server serves the demo from the user's laptop on a phone hotspot (Phone A's own, decided after this plan was written; a classmate's phone also works): the broker certificate must contain the laptop's IP on that hotspot (Task 1).
 - No server code change. Register the device with `node --env-file=../.env scripts/add-jeep.js --id 202 --plate DRIVER-APP`.
 
 ## Review Focus

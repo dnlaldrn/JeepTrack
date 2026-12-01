@@ -33,6 +33,23 @@ Final demo: **first week of December 2026**. Today's plan starts **Nov 6, 2026**
 
 ---
 
+## Current status (as built, 2026-12-01)
+
+| Stage | State |
+|-------|-------|
+| 0–5 | Done: broker + database, wire protocol, server ingest, fleet simulator, ETA engine + API, commuter PWA and kiosk. |
+| Real phone (extra) | An iPhone running OwnTracks posts over HTTP to `/api/owntracks` as jeep 201: `docs/real-phone.md`. |
+| 6, 7 | Minimal driver app (`android/driver/`, jeep 202): MQTT over TLS, outbox, batch upload, dead-zone switch. Unit tests pass and an emulator run works; **not yet run on a real phone**: `docs/driver-app.md`. |
+| 8 | Server `/api/sms-ingest` and the simulator's SMS sender are done and tested; the driver app sends the SMS; the gateway is an off-the-shelf forwarder app on a second Android. **Real SMS between two phones and its delay are not yet verified**: `docs/sms-fallback.md`. |
+| 9 | Not done: `revoke-jeep.js`, Helmet/CORS limits, the 30/min rate limit on `/api/sms-ingest`, `eval/security_test.py`. |
+| 10 | Only `eval/eta_accuracy.py` exists (ETA MAE 0.88 min). The latency, fallback, battery and handoff scripts and `docs/results.md` are not written. |
+
+**Demo setup (2026-12-02):** the driver phone (Phone A) runs the app and hosts a mobile hotspot using its own mobile data; the laptop joins that hotspot and runs the broker and server. A second Android (Phone B) is the SMS gateway and reaches the laptop through an ngrok tunnel. The simulator demo (`--sms direct` or `--sms phone`) is the fallback. See `docs/driver-app.md`.
+
+The stage sections below are the original plan. "As built" notes under Stages 6–8 list where the code differs.
+
+---
+
 ## Architecture
 
 ```
@@ -51,8 +68,8 @@ Server <--> PostgreSQL + PostGIS
 | Server | Node.js 20, Express, `mqtt`, `ws`, `pg` | `server/` |
 | Simulator | Python 3.11, `paho-mqtt` | `simulator/` |
 | Commuter PWA + kiosk | HTML/JS, Leaflet + OpenStreetMap | `web/` |
-| Driver app | Android (Kotlin), minSdk 29, Fused Location, Paho MQTT, Room, SmsManager | `android/driver/` |
-| SMS gateway app | Android (Kotlin), BroadcastReceiver + HTTPS | `android/gateway/` |
+| Driver app | Android (Kotlin), minSdk 29, platform `LocationManager` (GPS + network), Paho MQTT v5 Java client, SQLite outbox, SmsManager | `android/driver/` |
+| SMS gateway | Off-the-shelf Android forwarder app (SMS Received Webhook) posting to `/api/sms-ingest`; no custom gateway app was written | (none; `docs/sms-fallback.md`) |
 | Evaluation | Python scripts + notebooks | `eval/` |
 
 Repository layout:
@@ -67,7 +84,7 @@ jeeptrack/
   server/
   simulator/
   web/
-  android/driver/  android/gateway/
+  android/driver/      (android/gateway/ was not built: an off-the-shelf forwarder app is the gateway)
   eval/
 ```
 
@@ -245,6 +262,8 @@ Acceptance
 
 **Goal:** a real phone in a jeepney reports its position every 10 s.
 
+> **As built (minimal):** `android/driver/`, built with Gradle from the command line (`docs/driver-app.md`). Differences from the tasks below: platform `LocationManager` (GPS + network provider) instead of Fused Location; Paho MQTT v5 Java client; settings pasted as one JSON line instead of a QR code; plain `SharedPreferences` instead of `EncryptedSharedPreferences`; a 10 s timer reports the newest location (up to 2 min old). The app reaches the broker over Wi-Fi or a hotspot only, because the MQTT port is not tunnelled. Not done: the battery-exemption screen and the 30-minute screen-off test. Real-phone run pending.
+
 Tasks (`android/driver/`, Kotlin, minSdk 29)
 - Setup screen: enter server host + jeep ID + token (or scan a QR printed by `add-jeep.js`). Store in EncryptedSharedPreferences.
 - **Foreground service** with a persistent notification ("JeepTrack running"); start/stop button. Request location + notification permissions and battery-optimization exemption.
@@ -263,6 +282,8 @@ Acceptance
 
 **Goal:** no point is lost when the connection drops or the IP changes (R2, R3).
 
+> **As built:** a SQLite outbox (`SQLiteOpenHelper`, not Room). Every fix is stored first and marked sent on PUBACK; on every (re)connect all unsent rows go out in batches of up to 200 with flags bit0 set. The Paho client reconnects by itself, plus a retry when the first connect fails. The app has a "Simulate dead zone" switch. Not done: the `NetworkCallback` forced reconnect, pruning, and the 5-minute outage and 20-toggle measurements. Emulator check: 8 batch rows, no duplicate `seq`.
+
 Tasks
 - Every report is first written to a Room table `outbox(seq PK, bytes, created_at, sent BOOLEAN)`, then published. Mark `sent` only after PUBACK.
 - On reconnect: send unsent rows oldest-first on `.../batch` (≤ 200 per message), set `flags.bit0`.
@@ -279,6 +300,8 @@ Acceptance
 ## Stage 8 — GSM SMS fallback and gateway phone
 
 **Goal:** the server still knows roughly where a jeepney is inside a data dead zone.
+
+> **As built:** *Server:* `POST /api/sms-ingest?key=<SMS_INGEST_KEY>` (the secret is in the URL, not a bearer header). Permanent rejects answer 200 `{ok:false, reason}` so the forwarder does not retry them; a DB failure answers 500. SMS jeeps stay live for 150 s and are labelled "via SMS" on the map. *Driver app:* after 20 s without MQTT it texts the newest fix once a minute, at most 200 a day per app run. *Gateway:* no custom app; the SMS Received Webhook forwarder runs on a second Android. *Simulator:* `--sms direct|phone`. The rate limit on the endpoint is deferred to Stage 9, and the real SMS delay (R2) is not yet measured.
 
 Driver app
 - If no MQTT connection for **20 s**, send one SMS every **60 s** with the latest report (Stage 1 SMS format) to the gateway number set in setup. Requires `SEND_SMS` permission.

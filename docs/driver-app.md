@@ -34,19 +34,31 @@ Build one JSON line from the output and copy it onto Phone A (for example messag
 
 In the app tap **Paste settings from clipboard**. It shows `Jeep 202 -> ssl://…` when accepted, or the reason when not (a SMS key must be 64 hex characters, the gateway needs a leading `+`). Treat the line as a secret.
 
-## Demo-day checklist (classmate's phone hotspot)
+## Demo network: Phone A's own hotspot (main setup)
 
-1. **Laptop on the hotspot.** Find its IPv4 with `ipconfig` (the Wi-Fi adapter). Set `LAN_IP` in `.env` to it.
-2. **Re-issue the broker certificate for that IP** (keeps the CA, so the app needs no rebuild; restarts Mosquitto):
+Phone A (the driver phone) turns on its **mobile hotspot** using its own mobile data, and the laptop joins it. The app reaches the laptop over Phone A's own hotspot network, so the MQTT leg uses no mobile data. The laptop's internet (for ngrok, so the gateway phone can reach the server) comes through Phone A's data. The SMS goes over Phone A's cellular network and does not depend on the hotspot.
+
+1. **Phone A:** hotspot on (Settings, Hotspot). Keep it plugged in: hotspot, GPS and SMS drain the battery and warm the phone. Mobile data on, with an allowance for the laptop.
+2. **Laptop:** join Phone A's hotspot. Find its IPv4 with `ipconfig` (the Wi-Fi adapter). The IP can change if the hotspot is switched off and on, so repeat steps 2, 3 and 5 when it does. Set `LAN_IP` in `.env` to it.
+3. **Re-issue the broker certificate for that IP** (keeps the CA, so the app needs no rebuild; restarts Mosquitto):
    `bash infra/reissue-server-cert.sh <laptop-ip>`
-3. **Windows Firewall:** allow inbound TCP 8883 (an administrator PowerShell, run once):
+4. **Windows Firewall:** allow inbound TCP 8883 (an administrator PowerShell, run once):
    `New-NetFirewallRule -DisplayName "JeepTrack MQTT 8883" -Direction Inbound -Protocol TCP -LocalPort 8883 -Action Allow`
-4. **Phone A joins the same hotspot.** Its settings `uri` is `ssl://<laptop-ip>:8883`. Keep Phone A's SIM in (it needs texting load; the SMS goes over the cellular network, not the hotspot).
-5. **Server and tunnel:** from `server`, `npm start` (it must be this branch, which has `/api/sms-ingest`; `SMS_INGEST_KEY` set in `.env`). In another terminal `ngrok http 8080`.
-6. **Phone B** (gateway): forwarder app rule pointing at the ngrok URL as in `docs/sms-fallback.md`, on mobile data. Its number is the `gateway` in Phone A's settings.
-7. **Phone A:** tap **Start**, grant location, notifications and SMS when asked. Set the app's battery to Unrestricted. Go outside or near a window; indoors GPS may have no fix (the network provider gives a coarse one).
+5. **Phone A settings:** `uri` is `ssl://<laptop-ip>:8883` (paste the settings line, see above).
+6. **Server and tunnel:** from `server`, `npm start` (this branch has `/api/sms-ingest`; `SMS_INGEST_KEY` is set in `.env`). In another terminal `ngrok http 8080`.
+7. **Phone B (gateway):** forwarder app with the rule pointing at the ngrok URL (`docs/sms-fallback.md`, "Gateway phone"), on its own mobile data. Its number is the `gateway` in Phone A's settings.
+8. **Phone A:** open the app, tap **Start**, grant location, notifications and SMS when asked. Set the app's battery to Unrestricted. Go outside or near a window; indoors GPS may have no fix (the network provider gives a coarse one).
 
-If the app stays "MQTT: not connected": wrong IP in the settings, the certificate not re-issued for that IP, the firewall rule missing, or the hotspot isolating clients. A TLS error also shows as not connected.
+Not tested on a real phone: that Phone A can reach the laptop over its own hotspot. Most phones allow it. If the app stays **MQTT: not connected**, check in this order: the IP in the settings, the certificate re-issued for that IP, the firewall rule, then whether the hotspot isolates its clients.
+
+## Other networks
+
+The steps are the same with another network. Only where the laptop and Phone A meet differs:
+
+- **A classmate's phone hotspot** (both join it): the laptop IP comes from that hotspot. Phone A's own mobile data stays off or unused.
+- **Shared Wi-Fi** (router or venue): works if the Wi-Fi lets devices reach each other. Many venue networks block that. Use the laptop's LAN IP.
+
+A phone on mobile data alone cannot reach the broker, because the MQTT port is not tunnelled.
 
 ## The three demo checks
 
@@ -59,7 +71,7 @@ If the app stays "MQTT: not connected": wrong IP in the settings, the certificat
 
 Verified in the Android emulator (API 35, MQTT over the broker's plain local listener at `tcp://10.0.2.2:1883`): reports every 10 s as `source='mqtt'`; with the dead-zone switch on, MQTT down, reports queued and one SMS sent (the emulator accepts the text, nothing receives it); with it off, MQTT back, queue empty, 8 `batch` rows, 15 rows with 15 distinct `seq`; a kill and restart continued the `seq` without a repeat.
 
-**Not verified:** TLS to the broker from a real phone, the real SMS to Phone B and `delay_s` over the real network, the hotspot setup, background behaviour with the screen off, and the **Paste settings** button itself (the emulator run wrote the settings directly).
+**Not verified:** TLS to the broker from a real phone, the real SMS to Phone B and `delay_s` over the real network, Phone A reaching the laptop over its own hotspot, background behaviour with the screen off, and the **Paste settings** button itself (the emulator run wrote the settings directly).
 
 ## Testing in the emulator
 

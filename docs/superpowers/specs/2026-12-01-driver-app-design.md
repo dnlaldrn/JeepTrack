@@ -7,7 +7,7 @@ Show a real Android phone acting as a jeepney that (a) reports its GPS to the se
 
 ## What the user told us
 - Option 1 chosen: one minimal real app covering stages 6, 7 and 8 together, with the simulator demo kept as the safety net.
-- Demo is tomorrow. The driver phone will be on the same Wi-Fi as the laptop, or on the laptop's hotspot.
+- Demo is tomorrow. The driver phone must be on the same network as the laptop. Decision (later on 2026-12-01): **Phone A hosts its own mobile hotspot using its own data and the laptop joins it** (a classmate's hotspot or shared Wi-Fi remain alternatives). The app reaches the broker over that local network, so the MQTT leg uses no mobile data.
 - **Phone A** (with the user) runs the driver app, with a SIM that has texting load. **Phone B** (user has it, can set it up tonight) becomes the gateway: forwarder app, internet, rule posting to the ngrok URL.
 
 ## Goals
@@ -30,7 +30,7 @@ Show a real Android phone acting as a jeepney that (a) reports its GPS to the se
 ## Constraints
 - Kotlin, minSdk 29 (README). Reuse the existing codec: `Codec.encode(Report)`, `Codec.smsEncode(report, key)` in `protocol/kotlin` (JVM, Kotlin 2.4.21, Java 21 target).
 - Toolchain on this PC: Android SDK at `%LOCALAPPDATA%\Android\Sdk` (platforms 35 and 36, build-tools 36.0.0, platform-tools, emulator, system images). Only JDK 25 is installed; no Android Studio found. Build with the Gradle wrapper from the command line.
-- **The broker certificate is issued for `localhost` and `LAN_IP` only** (`infra/gen-certs.sh`). The phone connects to the laptop's IP on the demo network. If that IP differs from `LAN_IP` in `.env` (for example the hotspot's `192.168.137.1`), the certificates must be regenerated, which makes a new CA, and the app must bundle that CA.
+- **The broker certificate is issued for `localhost` and `LAN_IP` only** (`infra/gen-certs.sh`). The phone connects to the laptop's IP on the demo network. If that IP differs from `LAN_IP` in `.env` (it will on Phone A's hotspot, and it can change when the hotspot is switched off and on), re-issue the server certificate with `bash infra/reissue-server-cert.sh <ip>`. It keeps the CA, so the app does not need a rebuild.
 - The phone reaches the broker at `mqtts://<LAN_IP>:8883`. Broker user `jeep-202`, password = device token, clean start = false, session expiry 3600 s, keepalive 60 s, QoS 1, client id `jeep-202` (protocol/SPEC.md).
 - The SMS needs `jeep 202`'s `sms_key` (hex, printed once by `add-jeep.js`), so the setup screen takes it as well as the token.
 - The server rejects an SMS whose `ts` is older than 15 min or more than 2 min ahead, so the phone's clock must be right (automatic network time).
@@ -59,7 +59,7 @@ Server host and port 8883, jeep id (202), token, SMS key, gateway number. Stored
 ### Server and demo setup
 - `node scripts/add-jeep.js --id 202 --plate DRIVER-APP` (prints token and SMS key once).
 - Phone B: install the forwarder app and the rule from `docs/sms-fallback.md`, with the ngrok URL. The "gateway number" typed into the driver app is Phone B's number.
-- Demo network: pick one tonight (home Wi-Fi or laptop hotspot), set `LAN_IP` to the laptop's IP on it, regenerate certs if it changed, restart the broker, and rebuild the app with that CA.
+- Demo network: Phone A's hotspot (see above). Set `LAN_IP` to the laptop's IP on it, run `infra/reissue-server-cert.sh <ip>` (this also restarts the broker), and put `ssl://<ip>:8883` in the app settings. The checklist is in `docs/driver-app.md`.
 
 ### Tests
 - JVM unit tests (JUnit, in the app module): `FallbackPolicy` (19 s down gives nothing, 20 s gives one, a second one at 79 s but not 70 s, reconnect stops them, the 201st SMS in a day is refused), `SeqStore` (persists across instances), `ReportBuilder` units (a fix at lat 13.7633, lon 121.065, 5 m/s, bearing 90 gives the expected integers), `Outbox` ordering and chunking with an in-memory database.

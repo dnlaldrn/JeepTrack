@@ -2,6 +2,8 @@
 
 Date: 2026-12-01. Status: **draft, awaiting approval.** Size: a project (about one day: server route, simulator mode, web label, phone setup, docs).
 
+> **Note (2026-12-01, later):** "Phone A" and "Phone B" in this document are the roles of the simulator-only path (A = gateway, B = cloud sender). With the real driver app the roles differ: the driver phone texts, and a second Android is the gateway. See `docs/driver-app.md` and `docs/sms-fallback.md`, which now name the phones by role.
+
 ## Intent
 In a data dead zone a jeepney should still show up on the commuter map, roughly where it is, because its position travels by SMS (README Stage 8, requirement R2). The demo should show the real thing: a real SMS sent by one Android phone and received by another.
 
