@@ -29,7 +29,11 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 48, 32, 32) }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 48, 32, 32)
+            fitsSystemWindows = true // Android 15 draws content under the title bar otherwise, hiding the first buttons
+        }
         fun button(label: String, onClick: () -> Unit) = Button(this).apply {
             text = label
             setOnClickListener { onClick() }
