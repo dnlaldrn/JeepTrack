@@ -18,6 +18,7 @@ class Batch(val payload: ByteArray, val seqs: List<Long>)
 class Outbox(private val store: OutboxStore, private val maxBatch: Int = 200) {
     fun add(r: Report) = store.add(r)
     fun markSent(seq: Long) = store.markSent(seq)
+    fun pendingCount(): Int = store.unsent().size
 
     fun batches(): List<Batch> = store.unsent().chunked(maxBatch).map { chunk ->
         val out = ByteArrayOutputStream()
