@@ -1,7 +1,7 @@
 {
-  "name": "JeepTrack — Alangilan to Grand Terminal",
+  "name": "JeepTrack — Lyceum to Grand Terminal",
   "short_name": "JeepTrack",
-  "description": "Live jeepney arrivals for the Alangilan → Batangas City Grand Terminal route.",
+  "description": "Live jeepney arrivals for the Lyceum → Batangas City Grand Terminal route.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
