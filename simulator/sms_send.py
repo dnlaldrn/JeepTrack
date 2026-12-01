@@ -19,7 +19,8 @@ def sms_text(payload: bytes, key: bytes) -> str:
 
 def _post_json(url: str, body: dict, headers: dict | None = None) -> None:
     req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
-                                 headers={"Content-Type": "application/json", **(headers or {})})
+                                 # Services behind bot filters often 403 urllib's default "Python-urllib/x" User-Agent.
+                                 headers={"Content-Type": "application/json", "User-Agent": "jeeptrack-simulator/1.0", **(headers or {})})
     with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
         r.read()
 

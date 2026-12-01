@@ -81,3 +81,10 @@ def test_load_env(tmp_path):
     p.write_text("# comment\n\nA=1\nB=two=2\n")
     assert load_env(p) == {"A": "1", "B": "two=2"}
     assert load_env(tmp_path / "missing.env") == {}
+
+
+def test_requests_do_not_use_the_default_python_user_agent(captured):
+    direct_poster("http://x:8080", "k")("JT1:abc")
+    phone_poster("u", "p", "+639170000000")("JT1:abc")
+    for req, _ in captured:
+        assert req.get_header("User-agent", "").startswith("jeeptrack-simulator")

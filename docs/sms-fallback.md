@@ -42,8 +42,11 @@ Re-run `.venv/Scripts/python simulator/seed_fleet.py` once so `simulator/.fleet.
 - Install **SMS Gateway for Android** from <https://github.com/capcom6/android-sms-gateway/releases> (allow unknown apps). Grant SEND_SMS. Set battery to Unrestricted.
 - Turn on **Cloud Server**, tap **Start Service**, use **Sign Up**. Copy the username and password it shows into `.env` as `SMS_GATEWAY_USER` / `SMS_GATEWAY_PASS`.
 - Check the app's send-rate limit allows at least one SMS a minute.
-- Test with one text before any simulator run (PowerShell, using your `.env` values):
-  `curl.exe -u "<user>:<pass>" -H "Content-Type: application/json" -d "{\"textMessage\":{\"text\":\"hello\"},\"phoneNumbers\":[\"+63…\"]}" https://api.sms-gate.app/3rdparty/v1/messages`
+- Test with one text before any simulator run (PowerShell 5.1 mangles quotes passed to `curl.exe`, so the JSON goes through a file):
+  ```powershell
+  '{"textMessage":{"text":"hello"},"phoneNumbers":["+63…"]}' | Set-Content -Encoding ascii "$env:TEMP\sms.json"
+  curl.exe -u "<user>:<pass>" -H "Content-Type: application/json" --data-binary "@$env:TEMP\sms.json" https://api.sms-gate.app/3rdparty/v1/messages
+  ```
   If this returns 404, try `/3rdparty/v1/message` (the project's docs disagree) and change `GATEWAY_URL` in `simulator/sms_send.py`.
 
 ## Run it
