@@ -5,6 +5,7 @@ import path from 'node:path';
 import express from 'express';
 import { makePool, insertPositions } from './db.js';
 import { ownTracksHandler } from './owntracks.js';
+import { smsIngestHandler, loadSmsKeys } from './sms.js';
 import { startIngest } from './ingest.js';
 import { buildRoute } from './geo.js';
 import { EtaEngine } from './eta.js';
@@ -33,6 +34,17 @@ if (process.env.OWNTRACKS_PASSWORD) {
   }));
 } else {
   log('owntracks_disabled', { reason: 'OWNTRACKS_PASSWORD not set' });
+}
+if (process.env.SMS_INGEST_KEY) {
+  // Gateway phone (SMS forwarder app) posts received SMS here; see docs/sms-fallback.md
+  api.app.post('/api/sms-ingest', express.json({ limit: '10kb' }), smsIngestHandler({
+    key: process.env.SMS_INGEST_KEY,
+    loadKeys: () => loadSmsKeys(pool),
+    insert: (rows) => insertPositions(pool, rows),
+    emit: (row) => emitter.emit('position', row),
+  }));
+} else {
+  log('sms_ingest_disabled', { reason: 'SMS_INGEST_KEY not set' });
 }
 api.app.use(express.static(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web')));
 
