@@ -17,7 +17,9 @@ try {
   const { rows } = await pool.query('SELECT id FROM jeepneys WHERE active ORDER BY id');
   await pool.end();
   entries = aclEntries(rows.map((r) => r.id), user);
-} catch { /* jeepneys table not created yet (stage 0) */ }
+} catch (e) {
+  if (e.code !== '42P01') throw e; // only "jeepneys table not created yet" (stage 0); anything else would silently drop every jeep's ACL
+}
 
 writeAcl(entries);
 reloadBroker();
