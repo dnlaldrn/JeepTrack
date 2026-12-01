@@ -2,7 +2,7 @@
 
 When a jeepney has no mobile data, its phone texts its position once a minute. A gateway phone receives the SMS and forwards it to the server, so the map keeps showing the jeepney (labelled "via SMS"). Design: `docs/superpowers/specs/2026-12-01-sms-fallback-design.md`.
 
-The driver Android app does not exist yet, so the sender is **simulated**: `simulator/replay.py` in a dead zone sends the SMS text, either straight to the server (`--sms direct`) or by making a real Android phone send it (`--sms phone`).
+A real driver app now exists (`docs/driver-app.md`); with it, Phone A sends the SMS itself and Phone B only needs the forwarder. Until that is set up, the sender can be **simulated**: `simulator/replay.py` in a dead zone sends the SMS text, either straight to the server (`--sms direct`) or by making a real Android phone send it (`--sms phone`).
 
 ```
 replay.py (jeep inside --dead-zone)
