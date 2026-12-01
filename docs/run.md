@@ -1,7 +1,7 @@
 # Running JeepTrack locally
 
 This guide covers what is built so far (stages 0–5): broker + database, server (ingest, ETA, API), fleet simulator, commuter PWA and kiosk.
-The Android driver and SMS gateway apps (stages 6–8) don't exist yet, so the simulator stands in for real jeepneys.
+The Android driver and SMS gateway apps (stages 6–8) don't exist yet, so the simulator stands in for real jeepneys. The SMS fallback (simulated sender, real gateway phone) is in `docs/sms-fallback.md`.
 
 Commands are for **Git Bash on Windows** (that's what the repo is developed on). On macOS/Linux, replace `.venv/Scripts/` with `.venv/bin/`.
 **Windows PowerShell 5.1** doesn't support `&&`, `( … )` subshells or `touch`. Use Git Bash for the setup and test sections. The "Run the app" and "Day-to-day" commands work in PowerShell as written.
