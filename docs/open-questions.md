@@ -3,6 +3,7 @@
 Items the README leaves ambiguous or blocked, with the fallback in use. Resolve with the team, then update the data or code.
 
 ## 1. Route geometry and stop coordinates (Stage 3) — fallback in use
+- **Update 2026-12-01:** the route is now Lyceum → Grand Terminal with 9 named stops, built by `data/build_route_from_map.py` from the unofficial Batangas City jeepney line map in `data/`. Still `verified=false`. See `docs/real-phone.md`. The text below describes the earlier fallback.
 - **Blocked on:** verified jeepney route + real stop list from the team.
 - **Fallback used (2026-11-06):** `data/fetch_route.py`.
   - Endpoints geocoded with Nominatim:
