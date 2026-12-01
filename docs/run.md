@@ -23,7 +23,8 @@ Run from the repo root.
 #    (POSTGRES_PASSWORD must match the password inside DATABASE_URL).
 [ -f .env ] || cp .env.example .env              # never overwrite an existing .env
 
-# 2. Dev TLS certs for the broker (written to infra/certs/, gitignored).
+# 2. Dev TLS certs for the broker (written to infra/certs/, gitignored). On a new network (e.g. a phone hotspot) use
+#    `bash infra/reissue-server-cert.sh <laptop-ip>` instead: it keeps the CA, so a CA bundled in the driver app stays valid.
 #    Re-running makes a NEW CA, so phones that trusted the old one stop connecting.
 [ -f infra/certs/ca.crt ] || bash infra/gen-certs.sh
 
