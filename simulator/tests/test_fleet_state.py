@@ -14,3 +14,8 @@ def test_seq_persists_across_runs(tmp_path):
 def test_reseed_keeps_seq_and_replaces_token():
     merged = merge_seed({"101": {"token": "old", "seq": 42}}, {"101": "new", "102": "t2"})
     assert merged == {"101": {"token": "new", "seq": 42}, "102": {"token": "t2", "seq": 0}}
+
+
+def test_reseed_stores_sms_key():
+    merged = merge_seed({"101": {"token": "o", "seq": 7}}, {"101": "t"}, {"101": "ab12"})
+    assert merged == {"101": {"token": "t", "seq": 7, "sms_key": "ab12"}}

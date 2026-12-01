@@ -22,5 +22,8 @@ def next_seq(fleet: dict, jeep_id: int) -> int:
     return entry["seq"]
 
 
-def merge_seed(existing: dict, tokens: dict) -> dict:
-    return {jid: {"token": tok, "seq": existing.get(jid, {}).get("seq", 0)} for jid, tok in tokens.items()}
+def merge_seed(existing: dict, tokens: dict, sms_keys: dict | None = None) -> dict:
+    return {
+        jid: {"token": tok, "seq": existing.get(jid, {}).get("seq", 0), **({"sms_key": sms_keys[jid]} if sms_keys else {})}
+        for jid, tok in tokens.items()
+    }
