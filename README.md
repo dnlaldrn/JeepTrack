@@ -44,7 +44,7 @@ Final demo: **first week of December 2026**. Today's plan starts **Nov 6, 2026**
 | 9 | Not done: `revoke-jeep.js`, Helmet/CORS limits, the 30/min rate limit on `/api/sms-ingest`, `eval/security_test.py`. |
 | 10 | Only `eval/eta_accuracy.py` exists (ETA MAE 0.88 min). The latency, fallback, battery and handoff scripts and `docs/results.md` are not written. |
 
-**Demo setup (2026-12-02):** the driver phone (Phone A) runs the app and hosts a mobile hotspot using its own mobile data; the laptop joins that hotspot and runs the broker and server. A second Android (Phone B) is the SMS gateway and reaches the laptop through an ngrok tunnel. The simulator demo (`--sms direct` or `--sms phone`) is the fallback. See `docs/driver-app.md`.
+**Demo setup (2026-12-02):** the driver phone (Phone A) runs the app, and the laptop runs the broker and server. Phone A and the laptop must share a local network, because the MQTT port is not tunnelled: either the **same Wi-Fi** (the simplest), or **Phone A's own mobile hotspot** that the laptop joins, or a classmate's hotspot. A second Android (Phone B) is the SMS gateway and reaches the laptop through an ngrok tunnel. The simulator demo (`--sms direct` or `--sms phone`) is the fallback. Steps for each network option, the certificate re-issue for the laptop's IP, and the firewall rule: `docs/run.md` section 5.3 and `docs/driver-app.md`.
 
 The stage sections below are the original plan. "As built" notes under Stages 6–8 list where the code differs.
 
@@ -262,7 +262,7 @@ Acceptance
 
 **Goal:** a real phone in a jeepney reports its position every 10 s.
 
-> **As built (minimal):** `android/driver/`, built with Gradle from the command line (`docs/driver-app.md`). Differences from the tasks below: platform `LocationManager` (GPS + network provider) instead of Fused Location; Paho MQTT v5 Java client; settings pasted as one JSON line instead of a QR code; plain `SharedPreferences` instead of `EncryptedSharedPreferences`; a 10 s timer reports the newest location (up to 2 min old). The app reaches the broker over Wi-Fi or a hotspot only, because the MQTT port is not tunnelled. Not done: the battery-exemption screen and the 30-minute screen-off test. Real-phone run pending.
+> **As built (minimal):** `android/driver/`, built with Gradle from the command line (`docs/driver-app.md`). Differences from the tasks below: platform `LocationManager` (GPS + network provider) instead of Fused Location; Paho MQTT v5 Java client; settings pasted as one JSON line instead of a QR code; plain `SharedPreferences` instead of `EncryptedSharedPreferences`; a 10 s timer reports the newest location (up to 2 min old). The app reaches the broker over a local network only (the same Wi-Fi as the laptop, or a hotspot), because the MQTT port is not tunnelled. Not done: the battery-exemption screen and the 30-minute screen-off test. Real-phone run pending.
 
 Tasks (`android/driver/`, Kotlin, minSdk 29)
 - Setup screen: enter server host + jeep ID + token (or scan a QR printed by `add-jeep.js`). Store in EncryptedSharedPreferences.

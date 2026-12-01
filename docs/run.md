@@ -156,16 +156,27 @@ Build one JSON line and copy it to the phone (for example message it to yourself
 
 In the app tap **Paste settings from clipboard**. Treat the line as a secret.
 
-### 5.3 Network: the phone must reach the laptop over Wi-Fi
+### 5.3 Network: Phone A and the laptop must share a local network
 
-The MQTT port is not tunnelled, so a phone on mobile data alone cannot reach the broker. Main setup: **Phone A (the driver phone) turns on its own hotspot, using its own mobile data, and the laptop joins it.** The app talks to the laptop over that local network. The laptop's internet (for ngrok) comes through Phone A's data. The SMS uses Phone A's cellular network, not the hotspot. Alternatives: a classmate's phone hotspot, or shared Wi-Fi that lets devices reach each other.
+The MQTT port is not tunnelled, so a phone on mobile data alone cannot reach the broker. Phone A and the laptop must be on the same local network. Pick one way to get there:
 
-1. Laptop joins the hotspot. Find its IPv4 with `ipconfig` (the Wi-Fi adapter) and set `LAN_IP` in `.env`. The IP can change when the hotspot is switched off and on: repeat steps 1 to 3 then.
-2. Re-issue the broker certificate for that IP. This keeps the CA (so the app needs no rebuild) and restarts Mosquitto:
+| Option | When to use it |
+|--------|----------------|
+| **A. Same Wi-Fi** (router or lab Wi-Fi) | The simplest. Laptop and Phone A join the same Wi-Fi. The laptop's internet for ngrok comes from that Wi-Fi. |
+| **B. Phone A's own hotspot** | No suitable Wi-Fi. Phone A shares its mobile data and the laptop joins it, so the laptop's internet uses Phone A's data. |
+| **C. A classmate's hotspot** | Both phones join it. |
+
+1. **Get both on the network.**
+   - **A:** join the laptop and Phone A to the same Wi-Fi name. It must not be a guest network, and the router must not have "AP isolation" or "client isolation" turned on (those stop devices reaching each other). Phone A's mobile data can stay on; its SIM sends the SMS.
+   - **B:** Phone A: hotspot on, plugged in (hotspot, GPS and SMS drain the battery and warm the phone). Laptop: join it.
+   - **C:** the laptop and Phone A join the classmate's hotspot.
+2. **Find the laptop's IPv4** with `ipconfig` (the Wi-Fi adapter, after it has joined that network) and set `LAN_IP` in `.env`. The address can change after a router restart or when a hotspot is switched off and on. Check it again then, and repeat steps 2 to 4. On a router, reserving the laptop's address (a DHCP reservation) avoids the change.
+3. **Re-issue the broker certificate for that IP.** It keeps the CA (so the app needs no rebuild) and restarts Mosquitto:
    `bash infra/reissue-server-cert.sh <laptop-ip>`
-3. Put `ssl://<laptop-ip>:8883` in the app settings (5.2).
-4. Windows Firewall, once, in an **administrator** PowerShell:
+4. **Put `ssl://<laptop-ip>:8883` in the app settings** (5.2).
+5. **Windows Firewall**, once, in an **administrator** PowerShell:
    `New-NetFirewallRule -DisplayName "JeepTrack MQTT 8883" -Direction Inbound -Protocol TCP -LocalPort 8883 -Action Allow`
+6. **Check the phone can reach the laptop.** With the server running (5.5), open `http://<laptop-ip>:8080/healthz` in Phone A's browser. It should show `{"ok":true}`. If Windows asks about Node.js on first start, allow it on private networks. If the page does not load, the phone cannot reach the laptop (isolation, a different network, or the firewall), and the app will not connect either.
 
 ### 5.4 The SMS gateway phone
 
@@ -174,10 +185,10 @@ A second Android (Phone B) with a SIM, on its own mobile data, runs the forwarde
 ### 5.5 Demo day, in order
 
 1. Docker Desktop running: `docker compose -f infra/docker-compose.yml --env-file .env up -d --wait`
-2. Laptop on the hotspot, then 5.3 steps 1 to 2 (IP, certificate). Firewall rule once.
+2. Laptop and Phone A on the same network, then 5.3 steps 2 and 3 (IP, certificate). Firewall rule once.
 3. `cd server && npm start` (a fresh start, so it has `/api/sms-ingest`; `SMS_INGEST_KEY` is set).
 4. New terminal: `ngrok http 8080`. Copy the `https://….ngrok-free.app` host into Phone B's rule.
-5. Phone A: hotspot on, plugged in, app open, settings pasted. Tap **Start** and grant location, notifications and SMS. Set the app's battery to Unrestricted. Go near a window; indoors GPS may have no fix.
+5. Phone A: on the same network (hotspot on, if you use option B), plugged in, app open, settings pasted. Tap **Start** and grant location, notifications and SMS. Set the app's battery to Unrestricted. Go near a window; indoors GPS may have no fix.
 6. Open http://localhost:8080/. Optional: also run the simulator (section 3) or the iPhone (section 4) so the map is busy.
 
 The three checks:
@@ -187,7 +198,7 @@ The three checks:
 3. Switch it off. MQTT reconnects, **Unsent** returns to 0 and the missed points arrive as `batch` rows. Check no duplicates:
    `docker exec -it jeeptrack-db-1 psql -U jeeptrack -c "SELECT source, count(*), count(DISTINCT seq) FROM positions WHERE jeep_id = 202 GROUP BY source"`
 
-If the app stays `MQTT: not connected`, check in this order: the IP in the settings, the certificate re-issued for that IP, the firewall rule, then whether the hotspot isolates its clients.
+If the app stays `MQTT: not connected`, check in this order: the IP in the settings, the certificate re-issued for that IP, the firewall rule, then whether the network isolates its clients (the browser check in 5.3 step 6 tells you).
 
 ### 5.6 Test the app without a phone (emulator)
 
