@@ -101,12 +101,16 @@ test('WS: malformed input is ignored and the socket stays usable', async () => {
   ws.close();
 });
 
-test('ignored position (off-route) is not broadcast', async () => {
+test('off-route position is broadcast as on_route:false, listed by /api/jeeps, and gets no ETA', async () => {
   const ws = await openWs();
   await new Promise((r) => setTimeout(r, 100));
   ws.inbox.length = 0; // drop the on-connect snapshot of current jeeps
-  emitter.emit('position', { ...pos(700), lon: 121.01 });
-  await new Promise((r) => setTimeout(r, 150));
-  assert.equal(ws.inbox.filter((m) => m.type === 'pos').length, 0);
+  emitter.emit('position', { ...pos(700, 102), lon: 121.01 });
+  const p = await waitFor(ws, (m) => m.type === 'pos' && m.jeep_id === 102);
+  assert.equal(p.on_route, false);
+  assert.equal(p.route_m, null);
+  const jeeps = (await get('/api/jeeps')).body;
+  assert.equal(jeeps.find((j) => j.jeep_id === 102).on_route, false);
+  assert.ok(!(await get('/api/etas?stop_id=3')).body.some((e) => e.jeep_id === 102));
   ws.close();
 });

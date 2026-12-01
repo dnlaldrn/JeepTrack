@@ -53,3 +53,4 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   box-shadow: 0 1px 3px rgba(0,0,0,.4); width: auto !important; height: auto !important;
 }
 .jeep-icon.stale { background: var(--stale); border-style: dashed; }
+.jeep-icon.off-route { background: #b45309; border-style: dotted; } /* label says "off route", so color is not the only cue */

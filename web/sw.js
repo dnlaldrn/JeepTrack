@@ -1,5 +1,5 @@
 // Caches the app shell only. Live data (/api, /ws) always goes to the network.
-const CACHE = 'jeeptrack-shell-v1';
+const CACHE = 'jeeptrack-shell-v2';
 const SHELL = [
   '/', '/index.html', '/app.js', '/live.js', '/geo.js', '/styles.css', '/manifest.json',
   '/kiosk.html', '/kiosk.js', '/icons/icon-192.png', '/icons/icon-512.png',

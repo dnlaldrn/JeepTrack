@@ -12,3 +12,9 @@ export function nearestStop(stops, lat, lon) {
   }
   return best;
 }
+
+// Browser GeolocationCoordinates -> the OwnTracks JSON that POST /api/owntracks accepts.
+export function fixToOwnTracks(c, nowMs) {
+  const n = (v) => (Number.isFinite(v) ? v : 0);
+  return { _type: 'location', lat: c.latitude, lon: c.longitude, tst: Math.floor(nowMs / 1000), acc: c.accuracy, vel: n(c.speed) * 3.6, cog: n(c.heading) };
+}

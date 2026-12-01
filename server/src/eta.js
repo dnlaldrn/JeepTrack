@@ -7,12 +7,12 @@ const NEW_TRIP_BACKJUMP_M = 500;
 const MIN_MOVING_MPS = 0.5;
 
 export class EtaEngine {
-  constructor({ route, stops, defaultMps = 15 / 3.6, alpha = 0.3, windowMs = 1_800_000, dwellS = 20, staleMs = 60_000, hideMs = 600_000, minMps = 1 }) {
+  constructor({ route, stops, defaultMps = 15 / 3.6, alpha = 0.3, windowMs = 1_800_000, dwellS = 20, staleMs = 60_000, hideMs = 600_000, httpStaleMs = 1_800_000, httpHideMs = 7_200_000, minMps = 1 }) {
     this.route = route;
     this.stops = [...stops].sort((a, b) => a.order_no - b.order_no);
     this.stopIndex = new Map(this.stops.map((s, i) => [s.id, i]));
     this.s = this.stops.map((st) => st.route_m);
-    Object.assign(this, { defaultMps, alpha, windowMs, dwellS, staleMs, hideMs, minMps });
+    Object.assign(this, { defaultMps, alpha, windowMs, dwellS, staleMs, hideMs, httpStaleMs, httpHideMs, minMps });
     this.seg = new Array(Math.max(1, this.s.length - 1)).fill(null); // {v, at}
     this.jeepState = new Map();
   }
@@ -30,14 +30,22 @@ export class EtaEngine {
   }
 
   update(row, nowMs) {
-    if (!row.eta_eligible) return null;
     const tsMs = row.ts.getTime();
     const prev = this.jeepState.get(row.jeep_id);
     if (prev && tsMs <= prev.lastTs) return null; // late/backfilled point: stored, but no effect on live state
-    const { routeM, distM } = projectToRoute(this.route, row.lat, row.lon);
-    if (distM > MAX_MATCH_DIST_M) return null;
+    const m = row.eta_eligible ? projectToRoute(this.route, row.lat, row.lon) : null;
+    // A real phone may sit still and report rarely, so it gets longer stale/hide windows than the simulator.
+    const phone = row.source === 'http';
+    const base = { lastTs: tsMs, lastSeen: nowMs, lat: row.lat, lon: row.lon, speed: row.speed_mps, staleMs: phone ? this.httpStaleMs : this.staleMs, hideMs: phone ? this.httpHideMs : this.hideMs };
+    if (!m || m.distM > MAX_MATCH_DIST_M) {
+      // Low accuracy or off the route: still shown on the map, but no ETA and no speed sample.
+      const st = { ...base, routeM: null, onRoute: false };
+      this.jeepState.set(row.jeep_id, st);
+      return this.view(row.jeep_id, st, nowMs);
+    }
+    const { routeM } = m;
 
-    if (prev && routeM >= prev.routeM - NEW_TRIP_BACKJUMP_M) {
+    if (prev?.onRoute && routeM >= prev.routeM - NEW_TRIP_BACKJUMP_M) {
       const dt = (tsMs - prev.lastTs) / 1000;
       // Dwell is covered by the fixed per-stop term, so only moving samples feed segment speed.
       const moving = !(row.speed_mps < MIN_MOVING_MPS);
@@ -49,17 +57,17 @@ export class EtaEngine {
       }
     } // else: first point, or a big backwards jump = new trip → no speed sample
 
-    const st = { routeM, lastTs: tsMs, lastSeen: nowMs, lat: row.lat, lon: row.lon, speed: row.speed_mps };
+    const st = { ...base, routeM, onRoute: true };
     this.jeepState.set(row.jeep_id, st);
     return this.view(row.jeep_id, st, nowMs);
   }
 
   view(jeep_id, st, nowMs) {
-    return { jeep_id, lat: st.lat, lon: st.lon, route_m: st.routeM, speed: st.speed, last_seen: st.lastSeen, stale: nowMs - st.lastSeen > this.staleMs };
+    return { jeep_id, lat: st.lat, lon: st.lon, route_m: st.routeM, on_route: st.onRoute, speed: st.speed, last_seen: st.lastSeen, stale: nowMs - st.lastSeen > st.staleMs, hide_ms: st.hideMs };
   }
 
   visible(nowMs) {
-    return [...this.jeepState].filter(([, st]) => nowMs - st.lastSeen <= this.hideMs);
+    return [...this.jeepState].filter(([, st]) => nowMs - st.lastSeen <= st.hideMs);
   }
 
   jeeps(nowMs) {
@@ -77,8 +85,8 @@ export class EtaEngine {
     const k = this.stopIndex.get(stopId);
     if (k === undefined) throw new Error(`unknown stop ${stopId}`);
     return this.visible(nowMs)
-      .filter(([, st]) => st.routeM < this.s[k])
-      .map(([jeep_id, st]) => ({ jeep_id, eta_s: Math.round(this.etaSeconds(st.routeM, k, nowMs)), stale: nowMs - st.lastSeen > this.staleMs }))
+      .filter(([, st]) => st.onRoute && st.routeM < this.s[k])
+      .map(([jeep_id, st]) => ({ jeep_id, eta_s: Math.round(this.etaSeconds(st.routeM, k, nowMs)), stale: nowMs - st.lastSeen > st.staleMs }))
       .sort((a, b) => a.eta_s - b.eta_s);
   }
 }

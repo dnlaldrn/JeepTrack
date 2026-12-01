@@ -77,17 +77,39 @@ test('large backwards jump starts a new trip without a speed sample', () => {
   near(etaTo(e, 3, T0 + 10_000), 950 / DEFAULT + 1000 / DEFAULT + 20);
 });
 
-test('point more than 40 m off the route is ignored', () => {
+const eastOf = (m, metres) => ({ lon: pointAt(route, m).lon + (metres / (6371008.8 * Math.cos((13.7 * Math.PI) / 180))) * (180 / Math.PI) });
+
+test('point more than 40 m off the route is shown as off-route with no ETA', () => {
   const e = engine();
-  const p = pointAt(route, 500);
-  assert.equal(e.update({ ...row(500, T0), lon: p.lon + 50 / (6371008.8 * Math.cos((13.7 * Math.PI) / 180)) * (180 / Math.PI) }, T0), null);
-  assert.equal(e.jeeps(T0).length, 0);
+  const v = e.update(row(500, T0, eastOf(500, 50)), T0);
+  assert.equal(v.on_route, false);
+  assert.equal(v.route_m, null);
+  assert.equal(e.jeeps(T0).length, 1);
+  assert.equal(etaTo(e, 3, T0), undefined);
 });
 
-test('non-eta-eligible point (accuracy > 30 m) is ignored', () => {
+test('non-eta-eligible point (accuracy > 30 m) is shown as off-route with no ETA', () => {
   const e = engine();
-  assert.equal(e.update(row(500, T0, { eta_eligible: false, accuracy_m: 45 }), T0), null);
-  assert.equal(e.jeeps(T0).length, 0);
+  const v = e.update(row(500, T0, { eta_eligible: false, accuracy_m: 45 }), T0);
+  assert.equal(v.on_route, false);
+  assert.equal(e.jeeps(T0).length, 1);
+  assert.equal(etaTo(e, 3, T0), undefined);
+});
+
+test('on-route → off-route → on-route restores the ETA and adds no speed sample', () => {
+  const e = engine();
+  e.update(row(500, T0), T0);
+  e.update(row(500, T0 + 10_000, eastOf(500, 50)), T0 + 10_000);
+  const v = e.update(row(600, T0 + 20_000), T0 + 20_000);
+  assert.equal(v.on_route, true);
+  assert.ok(etaTo(e, 3, T0 + 20_000) !== undefined);
+  near(e.segmentSpeed(0, T0 + 20_000), DEFAULT, 0.01);
+});
+
+test('late point after an off-route point is still ignored', () => {
+  const e = engine();
+  e.update(row(500, T0, eastOf(500, 50)), T0);
+  assert.equal(e.update(row(500, T0 - 5_000), T0 + 1_000), null);
 });
 
 test('stale after 60 s, hidden after 10 min', () => {
@@ -98,6 +120,24 @@ test('stale after 60 s, hidden after 10 min', () => {
   assert.equal(e.jeeps(T0 + 59_000)[0].stale, false);
   assert.equal(e.jeeps(T0 + 601_000).length, 0);
   assert.equal(e.etasForStop(3, T0 + 601_000).length, 0);
+});
+
+test('real phone (source http) stays live longer: stale after 30 min, hidden after 2 h', () => {
+  const e = engine();
+  e.update(row(500, T0, { source: 'http' }), T0);
+  const at = (min) => T0 + min * 60_000;
+  assert.equal(e.jeeps(at(5))[0].stale, false);
+  assert.equal(e.jeeps(at(29))[0].stale, false);
+  assert.equal(e.jeeps(at(31))[0].stale, true);
+  assert.equal(e.etasForStop(3, at(31))[0].stale, true);
+  assert.equal(e.jeeps(at(119)).length, 1);
+  assert.equal(e.jeeps(at(121)).length, 0);
+  assert.equal(e.jeeps(at(29))[0].hide_ms, 2 * 3_600_000);
+  // simulator jeeps keep the short windows
+  const f = engine();
+  f.update(row(500, T0), T0);
+  assert.equal(f.jeeps(at(2))[0].stale, true);
+  assert.equal(f.jeeps(at(2))[0].hide_ms, 600_000);
 });
 
 test('etasForStop sorts by eta and rejects unknown stops', () => {

@@ -3,7 +3,8 @@ import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import express from 'express';
-import { makePool } from './db.js';
+import { makePool, insertPositions } from './db.js';
+import { ownTracksHandler } from './owntracks.js';
 import { startIngest } from './ingest.js';
 import { buildRoute } from './geo.js';
 import { EtaEngine } from './eta.js';
@@ -22,6 +23,17 @@ const stops = (await pool.query(
 
 const engine = new EtaEngine({ route: buildRoute(routeGeoJson.coordinates), stops });
 const api = createApi({ engine, stops, routeGeoJson, emitter });
+if (process.env.OWNTRACKS_PASSWORD) {
+  // Real phone (OwnTracks HTTP mode) acting as jeep 201. Register it once: scripts/add-jeep.js --id 201 --plate REAL-PHONE
+  api.app.post('/api/owntracks', express.json({ limit: '10kb' }), ownTracksHandler({
+    password: process.env.OWNTRACKS_PASSWORD,
+    jeepId: 201,
+    insert: (rows) => insertPositions(pool, rows),
+    emit: (row) => emitter.emit('position', row),
+  }));
+} else {
+  log('owntracks_disabled', { reason: 'OWNTRACKS_PASSWORD not set' });
+}
 api.app.use(express.static(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web')));
 
 const server = http.createServer(api.app);
@@ -29,4 +41,4 @@ api.attachWs(server);
 const port = Number(process.env.HTTP_PORT ?? 8080);
 server.listen(port, () => log('server_started', { port, stops: stops.length }));
 
-startIngest({ pool, emitter });
+startIngest({ pool, emitter, clientId: process.env.MQTT_CLIENT_ID }); // undefined = default; set it to run a second server beside the first

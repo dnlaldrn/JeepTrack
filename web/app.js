@@ -13,14 +13,27 @@ const jeeps = new Map(); // jeep_id -> {marker, data}
 let stops = [];
 let selected = null;
 let lastEtas = null;
+let routeBounds = null;
 
 const minsAgo = (iso) => Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
 const staleText = (iso) => `last seen ${minsAgo(iso)} min ago`;
 const fmtEta = (s) => (s < 60 ? 'arriving' : `${Math.round(s / 60)} min`);
 
 function jeepIcon(d) {
-  const label = d.stale ? `${d.jeep_id} · ${minsAgo(d.last_seen)}m ago` : String(d.jeep_id);
-  return L.divIcon({ className: `jeep-icon${d.stale ? ' stale' : ''}`, html: label, iconAnchor: [14, 10] });
+  const parts = [String(d.jeep_id)];
+  if (d.on_route === false) parts.push('off route');
+  if (d.stale) parts.push(`${minsAgo(d.last_seen)}m ago`);
+  const cls = `jeep-icon${d.stale ? ' stale' : ''}${d.on_route === false ? ' off-route' : ''}`;
+  return L.divIcon({ className: cls, html: parts.join(' · '), iconAnchor: [14, 10] });
+}
+
+// An off-route phone can be far outside the route's view, so widen the view once to include it.
+function showOffRoute() {
+  if (!routeBounds) return;
+  const b = L.latLngBounds(routeBounds.getSouthWest(), routeBounds.getNorthEast());
+  let any = false;
+  for (const { data } of jeeps.values()) if (data.on_route === false) { b.extend([data.lat, data.lon]); any = true; }
+  if (any) map.fitBounds(b, { padding: [40, 40] });
 }
 
 function upsertJeep(d) {
@@ -31,6 +44,7 @@ function upsertJeep(d) {
   } else {
     const marker = L.marker([d.lat, d.lon], { icon: jeepIcon(d), keyboard: false, title: `Jeep ${d.jeep_id}` }).addTo(map);
     jeeps.set(d.jeep_id, { marker, data: d });
+    if (d.on_route === false) showOffRoute();
   }
 }
 
@@ -82,9 +96,9 @@ const live = connectLive({
   },
 });
 
-// drop jeeps not heard from in 10 min (server stops sending them)
+// drop jeeps not heard from within their hide window (server sends hide_ms; 10 min default for older servers)
 setInterval(() => {
-  for (const [id, j] of jeeps) if (Date.now() - Date.parse(j.data.last_seen) > HIDE_MS) { j.marker.remove(); jeeps.delete(id); }
+  for (const [id, j] of jeeps) if (Date.now() - Date.parse(j.data.last_seen) > (j.data.hide_ms ?? HIDE_MS)) { j.marker.remove(); jeeps.delete(id); }
 }, 15000);
 
 $('nearest').addEventListener('click', () => {
@@ -105,7 +119,9 @@ async function init() {
   const [route, stopList] = await Promise.all([fetch('/api/route').then((r) => r.json()), fetch('/api/stops').then((r) => r.json())]);
   stops = stopList;
   const line = L.geoJSON(route, { style: { color: '#0f5132', weight: 5, opacity: 0.8 } }).addTo(map);
-  map.fitBounds(line.getBounds(), { padding: [20, 20] });
+  routeBounds = line.getBounds();
+  map.fitBounds(routeBounds, { padding: [20, 20] });
+  showOffRoute(); // jeeps that arrived over the WebSocket before the route loaded
   $('stop-select').append(...stops.map((s) => new Option(s.name, s.id)));
   $('stop-select').addEventListener('change', (e) => {
     const s = stops.find((x) => x.id === Number(e.target.value));

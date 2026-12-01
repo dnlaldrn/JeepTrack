@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JeepTrack — this device as a jeepney</title>
+  <link rel="stylesheet" href="/styles.css">
+  <style>
+    body { padding: 1.5rem; max-width: 36rem; font-size: 18px; }
+    label, input, button { display: block; font: inherit; margin: .5rem 0; }
+    input { padding: .5rem; width: 100%; box-sizing: border-box; }
+    button { padding: .6rem 1.2rem; }
+    dl { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; }
+  </style>
+</head>
+<body>
+  <h1>This device as jeep 201</h1>
+  <p>Sends this device's location to the server every 10 seconds. Keep this tab open and visible.</p>
+  <label for="pw">Password (<code>OWNTRACKS_PASSWORD</code> in <code>.env</code>)</label>
+  <input id="pw" type="password" autocomplete="off">
+  <button id="go" type="button">Start sending</button>
+  <p id="status" role="status" aria-live="polite">Not started.</p>
+  <dl>
+    <dt>Position</dt><dd id="pos">—</dd>
+    <dt>Accuracy</dt><dd id="acc">—</dd>
+    <dt>Last sent</dt><dd id="sent">—</dd>
+  </dl>
+  <script type="module" src="/laptop.js"></script>
+</body>
+</html>
