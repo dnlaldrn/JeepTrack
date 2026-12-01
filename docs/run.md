@@ -1,31 +1,41 @@
-# Running JeepTrack locally
+# Running JeepTrack
 
-This guide covers what is built so far (stages 0–5): broker + database, server (ingest, ETA, API), fleet simulator, commuter PWA and kiosk.
-A minimal Android driver app (stages 6–8, jeep 202) exists: build, install and the hotspot demo setup are in `docs/driver-app.md`, and the SMS fallback is in `docs/sms-fallback.md`. The simulator still stands in for the 10-jeep fleet.
+Everything needed to set up and run the project, in one place. Component details are in the other docs (see the end).
 
-Commands are for **Git Bash on Windows** (that's what the repo is developed on). On macOS/Linux, replace `.venv/Scripts/` with `.venv/bin/`.
-**Windows PowerShell 5.1** doesn't support `&&`, `( … )` subshells or `touch`. Use Git Bash for the setup and test sections. The "Run the app" and "Day-to-day" commands work in PowerShell as written.
+## What you can run
 
-## Prerequisites
+| Mode | What it shows | Needs | Section |
+|------|---------------|-------|---------|
+| **Simulator** | 10 virtual jeepneys on the map and kiosk, ETAs, dead zones | Docker, Node, Python | 3 |
+| **Real iPhone (OwnTracks)** | One real phone as jeep 201 over HTTP | the above + ngrok + an iPhone | 4 |
+| **Real Android driver app + SMS fallback** | Jeep 202: MQTT, offline buffer, SMS when MQTT is down | the above + Android SDK, two Android phones, ngrok | 5 |
+| **Simulator SMS fallback** | A simulated jeep texts its position in a dead zone | the simulator + the gateway phone (optional) | 6 |
 
-- Docker Desktop (running)
-- Node.js 20+
-- Python 3.11+
-- Git Bash (provides `bash` and `openssl` for the cert script)
-- JDK 21: only for the Kotlin protocol tests
+Commands are for **Git Bash on Windows** (that is what the repo is developed on). On macOS/Linux replace `.venv/Scripts/` with `.venv/bin/`.
+**Windows PowerShell 5.1** has no `&&`, `( … )` subshells or `touch`, and it mangles quotes passed to `curl.exe`. Use Git Bash for setup and tests. Where a section says PowerShell, use it.
 
-## First-time setup
+## 1. Prerequisites
+
+| Needed for | Tool |
+|------------|------|
+| everything | Docker Desktop (running), Node.js 20+, Python 3.11+, Git Bash (provides `bash` and `openssl`) |
+| real phone demos | ngrok (`ngrok http 8080` makes the laptop reachable from the internet), an account for it if it asks |
+| Android driver app | Android SDK (platform 35 or 36, build-tools, platform-tools), **JDK 17+** (JDK 25 works), internet for the first Gradle build |
+| Kotlin protocol tests | JDK 21 |
+| iPhone demo | OwnTracks from the App Store |
+
+You also need, for the full demo: two Android phones with SIMs (the driver phone needs texting load), the laptop, and a network they share (section 5.3).
+
+## 2. First-time setup
 
 Run from the repo root.
 
 ```bash
-# 1. Config. Edit .env: set LAN_IP to this PC's LAN IP and replace both "change-me" passwords
-#    (POSTGRES_PASSWORD must match the password inside DATABASE_URL).
-[ -f .env ] || cp .env.example .env              # never overwrite an existing .env
+# 1. Config. Never overwrite an existing .env. Then edit it: see section 2.1.
+[ -f .env ] || cp .env.example .env
 
-# 2. Dev TLS certs for the broker (written to infra/certs/, gitignored). On a new network (e.g. a phone hotspot) use
-#    `bash infra/reissue-server-cert.sh <laptop-ip>` instead: it keeps the CA, so a CA bundled in the driver app stays valid.
-#    Re-running makes a NEW CA, so phones that trusted the old one stop connecting.
+# 2. Dev TLS certs for the broker (written to infra/certs/, gitignored).
+#    Re-running makes a NEW CA, so phones and the Android app that trusted the old one stop connecting.
 [ -f infra/certs/ca.crt ] || bash infra/gen-certs.sh
 
 # 3. Start Mosquitto + PostGIS
@@ -44,15 +54,32 @@ cd ..
 python -m venv .venv
 .venv/Scripts/pip install -r simulator/requirements.txt -e protocol/python
 
-# 6. Register simulator jeeps 101–110 (writes simulator/.fleet.json)
+# 6. Register simulator jeeps 101-110 (writes simulator/.fleet.json with each jeep's token, sms_key and seq)
 .venv/Scripts/python simulator/seed_fleet.py
 ```
 
 Optional check: `bash infra/smoke.sh` should print `3 passed, 0 failed`.
 
-## Run the app
+### 2.1 `.env` reference
 
-Terminal 1, the server (ingest + ETA engine + API + static web app):
+`.env` is gitignored. `.env.example` holds placeholders only: **never put real values in `.env.example`**.
+
+| Variable | Meaning |
+|----------|---------|
+| `LAN_IP` | the laptop's IPv4 on the network the phones use. Used when issuing the broker certificate |
+| `MQTT_TLS_URL`, `MQTT_CA` | where the server reaches the broker (`mqtts://localhost:8883`) and the CA file |
+| `MQTT_TEST_URL` | plain local broker listener (`mqtt://127.0.0.1:1883`), local tests only |
+| `MQTT_SERVER_USER`, `MQTT_SERVER_PASS` | the server's own broker login. Replace `change-me` |
+| `POSTGRES_PASSWORD`, `DATABASE_URL` | must match each other. Replace `change-me` in both |
+| `HTTP_PORT` | server port, default 8080 |
+| `MQTT_CLIENT_ID` | optional. Set a different one to run a second server beside the first without disconnecting it |
+| `OWNTRACKS_PASSWORD` | password for the iPhone/OwnTracks endpoint. Without it `/api/owntracks` is off |
+| `SMS_INGEST_KEY` | secret in the SMS webhook URL. Without it `/api/sms-ingest` is off (404). Make it random, e.g. `openssl rand -hex 16` |
+| `SMS_GATEWAY_USER`, `SMS_GATEWAY_PASS`, `SMS_GATEWAY_NUMBER` | only for the simulator's `--sms phone` mode (section 6) |
+
+## 3. Run the simulator demo
+
+Terminal 1, the server (ingest + ETA engine + API + static web app). **Restart it after any code change; it is not hot-reloaded.**
 
 ```bash
 cd server
@@ -65,7 +92,7 @@ Terminal 2, the simulated fleet:
 .venv/Scripts/python simulator/replay.py --jeeps 10 --interval 10 --minutes 30
 ```
 
-Then open:
+Open:
 
 | Page | URL |
 |------|-----|
@@ -74,19 +101,111 @@ Then open:
 | Health | http://localhost:8080/healthz |
 | API | `/api/stops`, `/api/route`, `/api/jeeps`, `/api/etas?stop_id=15` |
 
-Jeep markers should start moving within ~10 s.
+Jeep markers should start moving within about 10 s. The first visit needs internet (Leaflet and the map tiles).
 
-### Useful simulator options
+Useful simulator options:
 
 ```bash
 --dead-zone 500:1500                      # stop publishing between 500 m and 1500 m, send a batch on exit
+--sms direct                              # with --dead-zone: also send the SMS fallback (section 6)
 --mode trace --trace my.csv --speedup 10  # replay a recorded CSV (ts,lat,lon,speed,heading,accuracy)
 --jeep-id 104                             # trace mode: which fleet jeep to replay as
 ```
 
-## Day-to-day
+## 4. Real iPhone with OwnTracks (jeep 201)
 
-After the first-time setup you only need:
+One-time: register jeep 201 and set `OWNTRACKS_PASSWORD` in `.env`.
+
+```bash
+cd server && node --env-file=../.env scripts/add-jeep.js --id 201 --plate REAL-PHONE && cd ..
+```
+
+Then on demo day: restart the server, run `ngrok http 8080`, and configure OwnTracks (Mode HTTP, URL `https://<ngrok host>/api/owntracks`, password from `.env`, location "Always", Move mode). The full steps, the checks and the plan B are in `docs/real-phone.md`. Jeep 201 may be off the route; it then shows as "off route" without ETAs.
+
+## 5. Real Android driver app (jeep 202) with the SMS fallback
+
+The app reports GPS over MQTT every 10 s, keeps every fix in a local outbox, uploads missed ones in a batch after an outage, and texts its newest fix once a minute while MQTT is down. Full detail: `docs/driver-app.md` and `docs/sms-fallback.md`.
+
+### 5.1 Build and install the app
+
+PowerShell, from the repo root. The first build downloads Gradle dependencies, so it needs internet. `infra/certs/ca.crt` must already exist (step 2 above): the app bundles it as the broker's trusted CA. If you ever regenerate the CA with `gen-certs.sh`, rebuild the app.
+
+```powershell
+cd android\driver
+$env:JAVA_HOME = "C:\Program Files\Java\jdk-25"      # any JDK 17+
+.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" install -r app\build\outputs\apk\debug\app-debug.apk
+```
+
+`adb install` needs USB debugging on the phone. Without it, copy `android\driver\app\build\outputs\apk\debug\app-debug.apk` to the phone and open it (allow "install unknown apps"). `android/driver/local.properties` holds the SDK path (`sdk.dir=C:/Users/<you>/AppData/Local/Android/Sdk`, forward slashes) and is gitignored.
+
+### 5.2 Register the device and make the settings line
+
+This **re-keys jeep 202** (a new token and SMS key each run) and prints them once:
+
+```bash
+cd server
+node --env-file=../.env scripts/add-jeep.js --id 202 --plate DRIVER-APP --json
+```
+
+Build one JSON line and copy it to the phone (for example message it to yourself, then copy it on the phone):
+
+```json
+{"uri":"ssl://<LAPTOP_IP>:8883","jeepId":202,"token":"<token>","smsKey":"<sms_key>","gateway":"+63<gateway phone number>"}
+```
+
+In the app tap **Paste settings from clipboard**. Treat the line as a secret.
+
+### 5.3 Network: the phone must reach the laptop over Wi-Fi
+
+The MQTT port is not tunnelled, so a phone on mobile data alone cannot reach the broker. Main setup: **Phone A (the driver phone) turns on its own hotspot, using its own mobile data, and the laptop joins it.** The app talks to the laptop over that local network. The laptop's internet (for ngrok) comes through Phone A's data. The SMS uses Phone A's cellular network, not the hotspot. Alternatives: a classmate's phone hotspot, or shared Wi-Fi that lets devices reach each other.
+
+1. Laptop joins the hotspot. Find its IPv4 with `ipconfig` (the Wi-Fi adapter) and set `LAN_IP` in `.env`. The IP can change when the hotspot is switched off and on: repeat steps 1 to 3 then.
+2. Re-issue the broker certificate for that IP. This keeps the CA (so the app needs no rebuild) and restarts Mosquitto:
+   `bash infra/reissue-server-cert.sh <laptop-ip>`
+3. Put `ssl://<laptop-ip>:8883` in the app settings (5.2).
+4. Windows Firewall, once, in an **administrator** PowerShell:
+   `New-NetFirewallRule -DisplayName "JeepTrack MQTT 8883" -Direction Inbound -Protocol TCP -LocalPort 8883 -Action Allow`
+
+### 5.4 The SMS gateway phone
+
+A second Android (Phone B) with a SIM, on its own mobile data, runs the forwarder app **SMS Received Webhook** and posts each received text to your server through ngrok. It can be in another city. Install steps and the exact rule (URL, JSON body) are in `docs/sms-fallback.md`, section "Gateway phone". Its number is the `gateway` in 5.2. The rule's URL contains the ngrok host and `SMS_INGEST_KEY`, so **edit it every time ngrok restarts**.
+
+### 5.5 Demo day, in order
+
+1. Docker Desktop running: `docker compose -f infra/docker-compose.yml --env-file .env up -d --wait`
+2. Laptop on the hotspot, then 5.3 steps 1 to 2 (IP, certificate). Firewall rule once.
+3. `cd server && npm start` (a fresh start, so it has `/api/sms-ingest`; `SMS_INGEST_KEY` is set).
+4. New terminal: `ngrok http 8080`. Copy the `https://….ngrok-free.app` host into Phone B's rule.
+5. Phone A: hotspot on, plugged in, app open, settings pasted. Tap **Start** and grant location, notifications and SMS. Set the app's battery to Unrestricted. Go near a window; indoors GPS may have no fix.
+6. Open http://localhost:8080/. Optional: also run the simulator (section 3) or the iPhone (section 4) so the map is busy.
+
+The three checks:
+
+1. Phone A shows `Running | MQTT: connected`, and jeep 202 moves on the map within about 5 s (it reads "off route" if the phone is not on the Lyceum to Grand Terminal line).
+2. Switch **Simulate dead zone** on. MQTT drops, **Unsent** grows, and after about 20 s the first SMS leaves. Phone B forwards it, the server logs `sms_stored` with `delay_s`, and the marker reads `202 · via SMS`.
+3. Switch it off. MQTT reconnects, **Unsent** returns to 0 and the missed points arrive as `batch` rows. Check no duplicates:
+   `docker exec -it jeeptrack-db-1 psql -U jeeptrack -c "SELECT source, count(*), count(DISTINCT seq) FROM positions WHERE jeep_id = 202 GROUP BY source"`
+
+If the app stays `MQTT: not connected`, check in this order: the IP in the settings, the certificate re-issued for that IP, the firewall rule, then whether the hotspot isolates its clients.
+
+### 5.6 Test the app without a phone (emulator)
+
+Create an AVD from the installed API 35 system image with `avdmanager`. The emulator reaches the laptop's loopback at `10.0.2.2`, so use `tcp://10.0.2.2:1883` as the `uri` (the broker's plain, local-only listener). `adb emu geo fix <lon> <lat>` sets the location (repeat it; the app ignores a location older than 2 minutes). The service is not exported, so start it with the **Start** button.
+
+## 6. SMS fallback from the simulator (no driver app)
+
+With `SMS_INGEST_KEY` set and the server running, a simulated jeep texts its position while it is inside a dead zone:
+
+```bash
+.venv/Scripts/python simulator/replay.py --jeeps 1 --minutes 6 --dead-zone 300:3000 --sms direct
+```
+
+`--sms direct` posts the SMS text straight to the server (no phones). `--sms phone` makes a real Android phone send it through a cloud API and needs the extra `SMS_GATEWAY_*` settings and the gateway phone: see `docs/sms-fallback.md`. SMS rows arrive about once a minute, then `batch` rows after the zone, with no duplicate `(jeep_id, seq)`. Re-run `seed_fleet.py` first if `simulator/.fleet.json` has no `sms_key` for the jeep.
+
+## 7. Day-to-day
+
+After the first-time setup:
 
 ```bash
 docker compose -f infra/docker-compose.yml --env-file .env up -d --wait
@@ -96,9 +215,9 @@ npm start
 .venv/Scripts/python simulator/replay.py --jeeps 10 --minutes 30
 ```
 
-Stop the containers with `docker compose -f infra/docker-compose.yml down` (data is kept in Docker volumes; add `-v` to wipe it).
+Stop the containers with `docker compose -f infra/docker-compose.yml down` (data is kept in Docker volumes; add `-v` to wipe it). Stop the server and ngrok with Ctrl+C.
 
-## Tests
+## 8. Tests
 
 ```bash
 (cd server && npm test)                                  # unit
@@ -108,29 +227,39 @@ Stop the containers with `docker compose -f infra/docker-compose.yml down` (data
 .venv/Scripts/python -m pytest protocol/python
 (cd simulator && ../.venv/Scripts/python -m pytest)
 (cd protocol/kotlin && ./gradlew test)                   # needs JDK 21
+(cd android/driver && JAVA_HOME="C:/Program Files/Java/jdk-25" ./gradlew :app:testDebugUnitTest)
 ```
 
-ETA accuracy against simulator ground truth (server running, simulator started ~90 s earlier with `--minutes 35`):
+ETA accuracy against simulator ground truth (server running, simulator started about 90 s earlier with `--minutes 35`):
 
 ```bash
 .venv/Scripts/python eval/eta_accuracy.py --minutes 30
 ```
 
-## Registering a real device
+## 9. Registering devices
 
 ```bash
 cd server
-node --env-file=../.env scripts/add-jeep.js --id 201 --plate ABC-123
+node --env-file=../.env scripts/add-jeep.js --id <id> --plate <plate> [--json]
 ```
 
-This prints the MQTT user, token and SMS key **once**. Phones connect to `mqtts://<LAN_IP>:8883` and must trust `infra/certs/ca.crt`.
+It prints the MQTT user, token and SMS key **once**. Re-running **re-keys** that jeep. Ids in use: 101-110 simulator, 201 OwnTracks iPhone, 202 Android driver app. Phones connect to `mqtts://<LAN_IP>:8883` and must trust `infra/certs/ca.crt`.
 
-## Troubleshooting
+## 10. Troubleshooting
 
 - **Port 5434 or 8883 already in use:** another project is using it. Stop that project, or change the host port in `infra/docker-compose.yml` and `DATABASE_URL`.
-- **`password authentication failed for user "jeeptrack"`:** Postgres keeps the password it was first created with, so editing `POSTGRES_PASSWORD` later has no effect. To make the database match `.env`, run `docker exec -it jeeptrack-db-1 psql -U jeeptrack -c "ALTER USER jeeptrack PASSWORD '<value from .env>'"`. Then re-run `bootstrap-broker.js`.
+- **`password authentication failed for user "jeeptrack"`:** Postgres keeps the password it was first created with, so editing `POSTGRES_PASSWORD` later has no effect. Run `docker exec -it jeeptrack-db-1 psql -U jeeptrack -c "ALTER USER jeeptrack PASSWORD '<value from .env>'"`, then re-run `bootstrap-broker.js`.
 - **Server can't connect to MQTT:** run `bootstrap-broker.js` again (step 4). Also check that `infra/certs/ca.crt` exists.
-- **Phones get TLS errors:** `LAN_IP` changed. Update `.env`, re-run `bash infra/gen-certs.sh`, then `docker compose -f infra/docker-compose.yml restart mosquitto`.
+- **Phones or the app get TLS errors / "not connected":** the broker certificate does not contain the laptop's current IP. Run `bash infra/reissue-server-cert.sh <ip>` (keeps the CA; do not run `gen-certs.sh`, which makes a new CA and breaks the app's bundled one).
+- **`/api/sms-ingest` returns 404:** `SMS_INGEST_KEY` is not set, or the server was started before it was added. Set it and restart the server. **401:** the `?key=` in the gateway phone's URL does not match.
+- **The gateway phone's forwarded texts never arrive:** the ngrok host changed (edit the rule), the phone has no data, or the webhook URL is wrong. Test the rule against a throwaway webhook.site URL first.
+- **`--sms phone` prints `HTTP Error 403` or the cloud API returns 404/401:** check `SMS_GATEWAY_USER` / `SMS_GATEWAY_PASS` against what the sender phone's app shows. If 404, try `/3rdparty/v1/message` and change `GATEWAY_URL` in `simulator/sms_send.py`. See `docs/sms-fallback.md`.
+- **Gradle fails on JDK or SDK:** `JAVA_HOME` must point at JDK 17 or newer, and `android/driver/local.properties` needs `sdk.dir` with forward slashes. In `local.properties` a backslash is an escape character, so `C:\Users\…` breaks the path.
+- **`kotlin.test` annotations do not resolve in the Android project:** the app's tests use JUnit 4 (`org.junit.Test`).
+- **Another server is already on 8080:** run a second one with `HTTP_PORT=8081 MQTT_CLIENT_ID=jeeptrack-server-test node --env-file=../.env src/index.js` from `server/`. A different client id stops it from disconnecting the first.
 - **Map is blank on first load:** Leaflet and the OSM tiles come from the internet, so the first visit needs a connection.
+- **Re-seeding or re-registering a jeep:** it changes that jeep's token. Anything still using the old token (a running simulator, the app's pasted settings) stops working until updated.
 
-More detail per component: `stage-0.md` … `stage-5.md`, the ETA algorithm in `eta.md`, and known data gaps in `open-questions.md`.
+## More detail
+
+Per component: `docs/stage-0.md` … `stage-5.md`. The ETA algorithm: `docs/eta.md`. Known data gaps: `docs/open-questions.md`. The iPhone demo: `docs/real-phone.md`. The Android app: `docs/driver-app.md`. SMS fallback: `docs/sms-fallback.md`. The design and plan documents are under `docs/superpowers/`.
