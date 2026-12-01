@@ -1,6 +1,6 @@
 """JeepTrack fleet simulator.
 
-  synthetic: python simulator/replay.py --jeeps 10 --interval 10 --minutes 5 [--dead-zone 500:1500]
+  synthetic: python simulator/replay.py --jeeps 10 --interval 10 --minutes 5 [--dead-zone 500:1500 [--sms direct|phone]]
   trace:     python simulator/replay.py --mode trace --trace ride.csv [--speedup 10] [--jeep-id 101]
 
 Publishes 28-byte reports (flags bit1 = simulated) as jeep-{id}. In synthetic mode it also writes
@@ -8,6 +8,7 @@ ground truth (true stop arrival times) to eval/out/truth-<unix>.csv.
 """
 import argparse
 import csv
+import os
 import random
 import sys
 import time
@@ -21,6 +22,7 @@ from paho.mqtt.properties import Properties
 from fleet import FLEET_PATH, load_fleet, next_seq, save_fleet
 from jeeptrack_protocol import encode
 from route import Route
+from sms_send import SmsSender, direct_poster, load_env, phone_poster, sms_text
 
 ROOT = Path(__file__).resolve().parent.parent
 FLAG_BUFFERED, FLAG_SIMULATED = 0b01, 0b10
@@ -62,7 +64,24 @@ class Jeep:
         self.pending = []  # MessageInfo for the final wait
 
 
-def run_synthetic(a, route, fleet, ids, clients):
+def make_sender(a, fleet, ids):
+    """SMS fallback sender for --sms direct|phone, or None. Secrets come from .env / the environment, never argv."""
+    if a.sms == "off":
+        return None
+    env = {**load_env(ROOT / ".env"), **os.environ}
+    no_key = [str(i) for i in ids if "sms_key" not in fleet[str(i)]]
+    if no_key:
+        sys.exit(f"no sms_key in simulator/.fleet.json for jeep {', '.join(no_key)} — re-run simulator/seed_fleet.py")
+    need = ["SMS_INGEST_KEY"] if a.sms == "direct" else ["SMS_GATEWAY_USER", "SMS_GATEWAY_PASS", "SMS_GATEWAY_NUMBER"]
+    absent = [k for k in need if not env.get(k)]
+    if absent:
+        sys.exit(f"--sms {a.sms} needs {', '.join(absent)} in .env")
+    post = (direct_poster(a.sms_url, env["SMS_INGEST_KEY"]) if a.sms == "direct"
+            else phone_poster(env["SMS_GATEWAY_USER"], env["SMS_GATEWAY_PASS"], env["SMS_GATEWAY_NUMBER"]))
+    return SmsSender(post, interval_s=a.sms_interval)
+
+
+def run_synthetic(a, route, fleet, ids, clients, sender=None):
     rng = random.Random(42)
     seg_kmh = [rng.uniform(15, 40) for _ in range(len(route.stop_ms) - 1)]
     jeeps = [Jeep(jid, clients[jid], route, route.length_m * 0.9 * i / len(ids), random.Random(jid).uniform(0.8, 1.2))
@@ -112,6 +131,8 @@ def run_synthetic(a, route, fleet, ids, clients):
                 payload = report(j.id, seq, lat, lon, j.speed, hdg, 5.0, flags)
                 if in_dz:
                     j.buffer.append(payload)
+                    if sender and sender.maybe_send(j.id, sms_text(payload, bytes.fromhex(fleet[str(j.id)]["sms_key"]))):
+                        print(f"jeep {j.id}: SMS sent", flush=True)
                 else:
                     if j.buffer:
                         for i in range(0, len(j.buffer), MAX_BATCH):
@@ -157,6 +178,10 @@ def main():
     ap.add_argument("--interval", type=int, default=10)
     ap.add_argument("--minutes", type=float, default=5)
     ap.add_argument("--dead-zone", help="START_M:END_M along the route")
+    ap.add_argument("--sms", choices=["off", "direct", "phone"], default="off",
+                    help="in a dead zone, also send the latest fix by SMS: direct = POST to the server, phone = via the Android sender")
+    ap.add_argument("--sms-interval", type=float, default=60, help="seconds between SMS per jeep")
+    ap.add_argument("--sms-url", default="http://127.0.0.1:8080", help="server base URL for --sms direct")
     ap.add_argument("--trace", help="CSV with ts,lat,lon,speed,heading,accuracy")
     ap.add_argument("--speedup", type=float, default=1)
     ap.add_argument("--jeep-id", type=int, default=101, help="trace mode: which fleet jeep to replay as")
@@ -169,10 +194,11 @@ def main():
     fleet = load_fleet()
     route = Route.load(ROOT / "data" / "route.geojson", ROOT / "data" / "stops.csv")
     ids = sorted(int(k) for k in fleet)[: a.jeeps] if a.mode == "synthetic" else [a.jeep_id]
+    sender = make_sender(a, fleet, ids) if a.mode == "synthetic" else None
     clients = {jid: connect(jid, fleet[str(jid)]["token"], a.broker, a.ca) for jid in ids}
     try:
         if a.mode == "synthetic":
-            jeeps, n = run_synthetic(a, route, fleet, ids, clients)
+            jeeps, n = run_synthetic(a, route, fleet, ids, clients, sender)
         else:
             if not a.trace:
                 sys.exit("--trace FILE required in trace mode")
