@@ -13,6 +13,7 @@ import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -105,9 +106,14 @@ class TrackingService : Service(), LocationListener, MqttLink.Listener {
         if (link.connected) link.publishPos(Codec.encode(r)) { outbox.markSent(r.seq) }
     }
 
+    // SmsManager is a system service only from Android 12 (API 31); on Android 10 and 11 getSystemService returns null.
+    @Suppress("DEPRECATION")
+    private fun smsManager(): SmsManager =
+        if (Build.VERSION.SDK_INT >= 31) getSystemService(SmsManager::class.java) else SmsManager.getDefault()
+
     private fun sendSms(s: DriverSettings, r: Report, now: Long) {
         try {
-            getSystemService(SmsManager::class.java).sendTextMessage(s.gateway, null, Codec.smsEncode(r, s.smsKey), null, null)
+            smsManager().sendTextMessage(s.gateway, null, Codec.smsEncode(r, s.smsKey), null, null)
             val day = now / 86_400_000L
             if (day != smsDay) { smsDay = day; TrackerState.smsToday = 0 }
             TrackerState.smsToday++

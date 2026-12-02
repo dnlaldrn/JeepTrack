@@ -33,18 +33,20 @@ Final demo: **first week of December 2026**. Today's plan starts **Nov 6, 2026**
 
 ---
 
-## Current status (as built, 2026-12-01)
+## Current status (as built, 2026-12-02)
 
 | Stage | State |
 |-------|-------|
 | 0–5 | Done: broker + database, wire protocol, server ingest, fleet simulator, ETA engine + API, commuter PWA and kiosk. |
 | Real phone (extra) | An iPhone running OwnTracks posts over HTTP to `/api/owntracks` as jeep 201: `docs/real-phone.md`. |
 | 6, 7 | Minimal driver app (`android/driver/`, jeep 202): MQTT over TLS, outbox, batch upload, dead-zone switch. Unit tests pass and an emulator run works; **not yet run on a real phone**: `docs/driver-app.md`. |
-| 8 | Server `/api/sms-ingest` and the simulator's SMS sender are done and tested; the driver app sends the SMS; the gateway is an off-the-shelf forwarder app on a second Android. **Real SMS between two phones and its delay are not yet verified**: `docs/sms-fallback.md`. |
+| 8 | Server `/api/sms-ingest` and the simulator's SMS sender are done and tested; the driver app sends the SMS; the gateway is an off-the-shelf forwarder app on a second Android, or an iPhone Shortcut (`docs/phone-a-iphone.md`). **The real SMS delay is not yet measured**: `docs/sms-fallback.md`. |
 | 9 | Not done: `revoke-jeep.js`, Helmet/CORS limits, the 30/min rate limit on `/api/sms-ingest`, `eval/security_test.py`. |
-| 10 | Only `eval/eta_accuracy.py` exists (ETA MAE 0.88 min). The latency, fallback, battery and handoff scripts and `docs/results.md` are not written. |
+| 10 | `eval/eta_accuracy.py` (ETA MAE 0.88 min) and `eval/latency.py` (R1 and R2 delay, read from the database; test in `eval/test_latency.py`; run steps in `docs/phone-a-iphone.md`) exist. `latency.py` has not yet produced real-phone numbers. The battery and handoff scripts and `docs/results.md` are not written. |
 
 **Demo setup (2026-12-02):** the driver phone (Phone A) runs the app, and the laptop runs the broker and server. Phone A and the laptop must share a local network, because the MQTT port is not tunnelled: either the **same Wi-Fi** (the simplest), or **Phone A's own mobile hotspot** that the laptop joins, or a classmate's hotspot. A second Android (Phone B) is the SMS gateway and reaches the laptop through an ngrok tunnel. The simulator demo (`--sms direct` or `--sms phone`) is the fallback. Steps for each network option, the certificate re-issue for the laptop's IP, and the firewall rule: `docs/run.md` section 5.3 and `docs/driver-app.md`.
+
+How the pieces fit together, with the mobile computing ideas explained in prose: `docs/project-flow.md`. The principle-to-file table is in the next section.
 
 The stage sections below are the original plan. "As built" notes under Stages 6–8 list where the code differs.
 
@@ -87,6 +89,33 @@ jeeptrack/
   android/driver/      (android/gateway/ was not built: an off-the-shelf forwarder app is the gateway)
   eval/
 ```
+
+---
+
+## Mobile computing principles applied
+
+Each row names the principle, what the project does about it, and where to look. The longer explanation of each is in `docs/project-flow.md` section 4.
+
+| Principle | How it is applied | Files |
+|-----------|-------------------|-------|
+| **Location sensing** | The driver app asks Android's `LocationManager` for GPS and network fixes every 10 s and reports the newest one (up to 2 min old). | `android/driver/app/src/main/kotlin/jeeptrack/driver/TrackingService.kt`, `ReportBuilder.kt` |
+| **Mobile data, lightweight messaging** | MQTT over TLS, QoS 1, small publishes, 60 s keepalive. | `android/driver/app/src/main/kotlin/jeeptrack/driver/MqttLink.kt`, `infra/mosquitto/mosquitto.conf` |
+| **Session continuity across IP changes** (the Mobile IP "home address" idea) | Fixed client ID `jeep-{id}`, clean start false, session expiry 3600 s, automatic reconnect: the broker keeps the session when the phone's IP changes. | `android/driver/app/src/main/kotlin/jeeptrack/driver/MqttLink.kt`, `protocol/SPEC.md` |
+| **Disconnected operation (store-and-forward)** | Every fix is written to a SQLite outbox first and marked sent only after PUBACK; on reconnect the unsent rows go out in batches of up to 200. | `android/driver/app/src/main/kotlin/jeeptrack/driver/Outbox.kt`, `SqliteOutboxStore.kt`, `TrackingService.kt` |
+| **Idempotent delivery** | A per-device `seq` that survives restarts, and a `(jeep_id, seq)` primary key with `ON CONFLICT DO NOTHING`, so retries, batches and SMS copies never create duplicates. | `android/driver/app/src/main/kotlin/jeeptrack/driver/SeqStore.kt`, `infra/db/migrations/001_init.sql`, `server/src/ingest.js` |
+| **Out-of-band fallback channel (GSM SMS)** | After 20 s without MQTT the phone texts its newest fix once a minute, capped at 200 a day, never the same fix twice and never one the server would reject as too old. | `android/driver/app/src/main/kotlin/jeeptrack/driver/FallbackPolicy.kt`, `server/src/sms.js`, `docs/sms-fallback.md`, `docs/phone-a-iphone.md` |
+| **Bandwidth and message-size limits** | A 28-byte binary report; the SMS form is 54 characters and fits one 160-character message. | `protocol/SPEC.md`, `protocol/js/index.js`, `protocol/python/jeeptrack_protocol/__init__.py`, `protocol/kotlin/src/main/kotlin/jeeptrack/protocol/Codec.kt` |
+| **Mobile security** | TLS with a pinned dev CA, per-device token and ACL, HMAC on every SMS checked in constant time, CRC on every report, bcrypt-hashed tokens, a timestamp window against replay. | `infra/mosquitto/mosquitto.conf`, `server/src/jeeps.js`, `server/src/sms.js`, `protocol/SPEC.md`, `android/driver/app/src/main/kotlin/jeeptrack/driver/MqttLink.kt` |
+| **Android platform behaviour** | A foreground service of type location with a persistent notification, plus the runtime permissions for location, notifications and SMS. | `android/driver/app/src/main/kotlin/jeeptrack/driver/TrackingService.kt`, `android/driver/app/src/main/AndroidManifest.xml` |
+| **Real-time push to mobile browsers** | WebSocket with automatic reconnect, backoff 1 s up to 30 s, and an offline banner. | `web/live.js`, `server/src/api.js` |
+| **Progressive Web App** | An installable app shell cached by a service worker; live data always goes to the network. | `web/sw.js`, `web/manifest.json` |
+| **Client-side location and privacy** | The "nearest stop" button uses the browser's geolocation, and the position stays in the browser. | `web/app.js`, `web/geo.js` |
+| **Location-based computing** | Map-matching onto the route, a per-segment speed EWMA, and the ETA per stop. Fixes with accuracy over 30 m, or off the route, are stored but not used for ETA. | `server/src/eta.js`, `server/src/geo.js`, `docs/eta.md` |
+| **Heterogeneous devices, graceful degradation** | One server serves the Android app, an iPhone with OwnTracks, an iPhone Shortcut as SMS gateway, a laptop browser as a position source, and simulated jeeps. Stale and hide times differ by source (MQTT, HTTP, SMS). | `server/src/owntracks.js`, `docs/real-phone.md`, `web/laptop.js`, `simulator/replay.py`, `server/src/eta.js` |
+| **Testing under dead zones and network change** | A "Simulate dead zone" switch in the app and `--dead-zone` in the simulator make the outage repeatable without airplane mode. | `android/driver/app/src/main/kotlin/jeeptrack/driver/MainActivity.kt`, `TrackerState.kt`, `simulator/replay.py` |
+| **Evaluation against stated requirements** | R1 and R2 delay from the database, ETA error against simulator ground truth. | `eval/latency.py`, `eval/eta_accuracy.py`, `docs/phone-a-iphone.md` |
+
+Not done, so not claimed as applied: the `NetworkCallback` forced reconnect, the battery-exemption screen, and the battery and handoff measurements.
 
 ---
 

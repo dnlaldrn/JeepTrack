@@ -8,7 +8,8 @@ Everything needed to set up and run the project, in one place. Component details
 |------|---------------|-------|---------|
 | **Simulator** | 10 virtual jeepneys on the map and kiosk, ETAs, dead zones | Docker, Node, Python | 3 |
 | **Real iPhone (OwnTracks)** | One real phone as jeep 201 over HTTP | the above + ngrok + an iPhone | 4 |
-| **Real Android driver app + SMS fallback** | Jeep 202: MQTT, offline buffer, SMS when MQTT is down | the above + Android SDK, two Android phones, ngrok | 5 |
+| **Real Android driver app + SMS fallback** | Jeep 202: MQTT, offline buffer, SMS when MQTT is down | the above + Android SDK, an Android phone with a SIM, a second phone to receive the texts (an iPhone Shortcut or an Android forwarder app), ngrok | 5 |
+| **Latency measurement (R1, R2)** | How long reports and fallback texts take to reach the server, read from the database | the driver app setup above, Docker, Python | 5.7 |
 | **Simulator SMS fallback** | A simulated jeep texts its position in a dead zone | the simulator + the gateway phone (optional) | 6 |
 
 Commands are for **Git Bash on Windows** (that is what the repo is developed on). On macOS/Linux replace `.venv/Scripts/` with `.venv/bin/`.
@@ -22,9 +23,9 @@ Commands are for **Git Bash on Windows** (that is what the repo is developed on)
 | real phone demos | ngrok (`ngrok http 8080` makes the laptop reachable from the internet), an account for it if it asks |
 | Android driver app | Android SDK (platform 35 or 36, build-tools, platform-tools), **JDK 17+** (JDK 25 works), internet for the first Gradle build |
 | Kotlin protocol tests | JDK 21 |
-| iPhone demo | OwnTracks from the App Store |
+| iPhone demos | OwnTracks from the App Store (jeep 201), or the Shortcuts app (SMS gateway, section 5.4) |
 
-You also need, for the full demo: two Android phones with SIMs (the driver phone needs texting load), the laptop, and a network they share (section 5.3).
+You also need, for the full demo: an Android phone with a SIM that has texting load (the driver phone), a second phone with a SIM to receive the texts (an iPhone with Shortcuts, or an Android with the forwarder app), the laptop, and a network the driver phone and the laptop share (section 5.3).
 
 ## 2. First-time setup
 
@@ -148,13 +149,13 @@ cd server
 node --env-file=../.env scripts/add-jeep.js --id 202 --plate DRIVER-APP --json
 ```
 
-Build one JSON line and copy it to the phone (for example message it to yourself, then copy it on the phone):
+Build one JSON line and send it to the phone. Put the **receiving phone's** number in `gateway` (the iPhone, or the Android that forwards the texts), not Phone A's own number, or the app will text itself. Edit the line on the laptop, not on the phone, and send it as one unbroken line through a note-to-self app (Telegram, WhatsApp or Google Keep). SMS and email wrap or trim long text.
 
 ```json
-{"uri":"ssl://<LAPTOP_IP>:8883","jeepId":202,"token":"<token>","smsKey":"<sms_key>","gateway":"+63<gateway phone number>"}
+{"uri":"ssl://<LAPTOP_IP>:8883","jeepId":202,"token":"<token>","smsKey":"<sms_key>","gateway":"+63<receiving phone number>"}
 ```
 
-In the app tap **Paste settings from clipboard**. Treat the line as a secret.
+Copy the line on the phone and tap **Paste settings from clipboard** in the app. Check the settings text it shows, then tap **Stop** and **Start**: the app reads its settings only when it starts, so a line pasted while it was running is not used. Treat the line as a secret and delete the message afterwards. Every run of `add-jeep.js` re-keys jeep 202, so only the newest line works.
 
 ### 5.3 Network: Phone A and the laptop must share a local network
 
@@ -180,29 +181,44 @@ The MQTT port is not tunnelled, so a phone on mobile data alone cannot reach the
 
 ### 5.4 The SMS gateway phone
 
-A second Android (Phone B) with a SIM, on its own mobile data, runs the forwarder app **SMS Received Webhook** and posts each received text to your server through ngrok. It can be in another city. Install steps and the exact rule (URL, JSON body) are in `docs/sms-fallback.md`, section "Gateway phone". Its number is the `gateway` in 5.2. The rule's URL contains the ngrok host and `SMS_INGEST_KEY`, so **edit it every time ngrok restarts**.
+A second phone with a SIM and mobile data receives the texts and posts each one to your server through ngrok. It can be in another city. There are two ways, and both use the same server endpoint:
+
+- **iPhone with a Shortcuts automation** (tested on 2 December 2026): a Message automation that fires on texts containing `JT1:` and posts `{"text": <message>}` as JSON to `https://<ngrok host>/api/sms-ingest?key=<SMS_INGEST_KEY>`, with the header `ngrok-skip-browser-warning` set to `true`. The steps and a dry run are in `docs/phone-a-iphone.md`, section 3. Set the `text` field to the **Shortcut Input** variable (it shows as a pill), not typed words, and choose Run Immediately.
+- **Android forwarder app (SMS Received Webhook):** install steps and the exact rule are in `docs/sms-fallback.md`, section "Gateway phone".
+
+The gateway's number is the `gateway` in 5.2. The URL contains the ngrok host and `SMS_INGEST_KEY`, so **edit it every time ngrok restarts**.
 
 ### 5.5 Demo day, in order
 
 1. Docker Desktop running: `docker compose -f infra/docker-compose.yml --env-file .env up -d --wait`
 2. Laptop and Phone A on the same network, then 5.3 steps 2 and 3 (IP, certificate). Firewall rule once.
 3. `cd server && npm start` (a fresh start, so it has `/api/sms-ingest`; `SMS_INGEST_KEY` is set).
-4. New terminal: `ngrok http 8080`. Copy the `https://….ngrok-free.app` host into Phone B's rule.
+4. New terminal: `ngrok http 8080`. Copy the new ngrok host into the gateway's rule (the iPhone Shortcut's URL, or the forwarder app's rule).
 5. Phone A: on the same network (hotspot on, if you use option B), plugged in, app open, settings pasted. Tap **Start** and grant location, notifications and SMS. Set the app's battery to Unrestricted. Go near a window; indoors GPS may have no fix.
 6. Open http://localhost:8080/. Optional: also run the simulator (section 3) or the iPhone (section 4) so the map is busy.
 
 The three checks:
 
 1. Phone A shows `Running | MQTT: connected`, and jeep 202 moves on the map within about 5 s (it reads "off route" if the phone is not on the Lyceum to Grand Terminal line).
-2. Switch **Simulate dead zone** on. MQTT drops, **Unsent** grows, and after about 20 s the first SMS leaves. Phone B forwards it, the server logs `sms_stored` with `delay_s`, and the marker reads `202 · via SMS`.
-3. Switch it off. MQTT reconnects, **Unsent** returns to 0 and the missed points arrive as `batch` rows. Check no duplicates:
-   `docker exec -it jeeptrack-db-1 psql -U jeeptrack -c "SELECT source, count(*), count(DISTINCT seq) FROM positions WHERE jeep_id = 202 GROUP BY source"`
+2. Switch **Simulate dead zone** on. MQTT drops, **Unsent** grows, and after about 20 s the first SMS leaves. The gateway phone forwards it, the server logs `sms_stored` with `delay_s`, and the marker reads `202 · via SMS`.
+3. Switch it off. MQTT reconnects, **Unsent** returns to 0 and the missed points arrive as `batch` rows. The key `(jeep_id, seq)` rules out duplicates, so check for gaps: `rows` equals `span` when no point is missing.
+   `docker exec jeeptrack-db-1 psql -U jeeptrack -d jeeptrack -c "SELECT count(*) AS rows, max(seq) - min(seq) + 1 AS span FROM positions WHERE jeep_id = 202 AND seq >= (SELECT min(seq) FROM positions WHERE jeep_id = 202 AND source = 'sms') AND received_at >= now() - interval '40 minutes'"`
 
 If the app stays `MQTT: not connected`, check in this order: the IP in the settings, the certificate re-issued for that IP, the firewall rule, then whether the network isolates its clients (the browser check in 5.3 step 6 tells you).
 
 ### 5.6 Test the app without a phone (emulator)
 
 Create an AVD from the installed API 35 system image with `avdmanager`. The emulator reaches the laptop's loopback at `10.0.2.2`, so use `tcp://10.0.2.2:1883` as the `uri` (the broker's plain, local-only listener). `adb emu geo fix <lon> <lat>` sets the location (repeat it; the app ignores a location older than 2 minutes). The service is not exported, so start it with the **Start** button.
+
+### 5.7 Measure R1 and R2 (update delay and SMS delay)
+
+`eval/latency.py` reads `received_at - ts` for jeep 202 from the database. It reports the share of live MQTT reports within 5 s (R1) and of fallback texts within 30 s (R2), and needs no change to the app or the server:
+
+```bash
+.venv/Scripts/python eval/latency.py --minutes 30      # defaults: --jeep 202 --container jeeptrack-db-1
+```
+
+A run is about 12 minutes of normal reporting for R1, then about 22 minutes with **Simulate dead zone** on for R2. `batch` rows are left out because they are backfill. Both phones and the Docker container need correct clocks: the receive time comes from the container's clock, so compare `date -u` with `docker exec jeeptrack-db-1 date -u`. The procedure, the verdicts (PASS, FAIL, TOO FEW SAMPLES, NOT RUN, CLOCK SKEW) and the limits to quote with the numbers are in `docs/phone-a-iphone.md`. R1 measured this way is phone to server over the shared network, not over LTE.
 
 ## 6. SMS fallback from the simulator (no driver app)
 
@@ -212,7 +228,7 @@ With `SMS_INGEST_KEY` set and the server running, a simulated jeep texts its pos
 .venv/Scripts/python simulator/replay.py --jeeps 1 --minutes 6 --dead-zone 300:3000 --sms direct
 ```
 
-`--sms direct` posts the SMS text straight to the server (no phones). `--sms phone` makes a real Android phone send it through a cloud API and needs the extra `SMS_GATEWAY_*` settings and the gateway phone: see `docs/sms-fallback.md`. SMS rows arrive about once a minute, then `batch` rows after the zone, with no duplicate `(jeep_id, seq)`. Re-run `seed_fleet.py` first if `simulator/.fleet.json` has no `sms_key` for the jeep.
+`--sms direct` posts the SMS text straight to the server (no phones). `--sms phone` makes a real Android phone send it through a cloud API and needs the extra `SMS_GATEWAY_*` settings and the gateway phone: see `docs/sms-fallback.md`. SMS rows arrive about once a minute, then `batch` rows after the zone, with no duplicate `(jeep_id, seq)`. Re-run `seed_fleet.py` first if `simulator/.fleet.json` has no `sms_key` for the jeep. The simulated jeep here is 101, so measure it with `eval/latency.py --jeep 101`. A 6-minute run sends only a handful of texts, so expect TOO FEW SAMPLES unless you lower `--min-sms`.
 
 ## 7. Day-to-day
 
@@ -237,6 +253,7 @@ Stop the containers with `docker compose -f infra/docker-compose.yml down` (data
 (cd protocol/js && npm test)
 .venv/Scripts/python -m pytest protocol/python
 (cd simulator && ../.venv/Scripts/python -m pytest)
+.venv/Scripts/python -m pytest eval/test_latency.py      # the latency script
 (cd protocol/kotlin && ./gradlew test)                   # needs JDK 21
 (cd android/driver && JAVA_HOME="C:/Program Files/Java/jdk-25" ./gradlew :app:testDebugUnitTest)
 ```
@@ -270,7 +287,13 @@ It prints the MQTT user, token and SMS key **once**. Re-running **re-keys** that
 - **Another server is already on 8080:** run a second one with `HTTP_PORT=8081 MQTT_CLIENT_ID=jeeptrack-server-test node --env-file=../.env src/index.js` from `server/`. A different client id stops it from disconnecting the first.
 - **Map is blank on first load:** Leaflet and the OSM tiles come from the internet, so the first visit needs a connection.
 - **Re-seeding or re-registering a jeep:** it changes that jeep's token. Anything still using the old token (a running simulator, the app's pasted settings) stops working until updated.
+- **The app stays `MQTT: not connected` and the broker log says `jeep-202 … not authorised`:** the token in the app is not the broker's current one. Check with `docker logs --tail 20 jeeptrack-mosquitto-1`, paste the newest settings line, then tap **Stop** and **Start**. A broker log showing the connection but no `not authorised` means the network and TLS are fine.
+- **`smsKey must be 64 hex characters` when pasting:** the line was cut or changed in transit. Send it again as one unbroken line through a note-to-self app (5.2).
+- **`SMS: Attempt to invoke virtual method …` in the app:** on Android 10 and 11 the SMS service lookup returned nothing. This was fixed in `TrackingService.kt` on 2 December 2026, so rebuild and reinstall the app (5.1).
+- **The server logs `sms_reject` with a reason:** `auth` means the key in the URL is wrong. `bad text` means the request's `text` field is empty or not a string, usually a Shortcut field that was added but not filled in. `prefix` means the text does not start with `JT1:`, usually the words "Shortcut Input" typed instead of the variable. `format` means the text is not a valid report, which is expected for a `JT1:test` dry run. `hmac` means the SMS key in the app is not the server's current one, so paste the newest settings line.
+- **See what the gateway actually sent:** open `http://127.0.0.1:4040` (the ngrok inspector) on the laptop. The request URL contains the key, so never share a screenshot of it.
+- **Delay numbers look wrong or `latency.py` says CLOCK SKEW:** fix the phones' automatic time, and compare `date -u` on the laptop with `docker exec jeeptrack-db-1 date -u`. If they differ by more than a second, restart Docker Desktop.
 
 ## More detail
 
-Per component: `docs/stage-0.md` … `stage-5.md`. The ETA algorithm: `docs/eta.md`. Known data gaps: `docs/open-questions.md`. The iPhone demo: `docs/real-phone.md`. The Android app: `docs/driver-app.md`. SMS fallback: `docs/sms-fallback.md`. The design and plan documents are under `docs/superpowers/`.
+Per component: `docs/stage-0.md` … `stage-5.md`. The ETA algorithm: `docs/eta.md`. Known data gaps: `docs/open-questions.md`. The iPhone demo: `docs/real-phone.md`. The Android app: `docs/driver-app.md`. SMS fallback: `docs/sms-fallback.md`. Phone A with an iPhone gateway, and the R1/R2 measurement: `docs/phone-a-iphone.md`. The design and plan documents are under `docs/superpowers/`.
