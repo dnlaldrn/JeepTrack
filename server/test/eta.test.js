@@ -157,3 +157,35 @@ test('dwelling jeep (reported speed < 0.5 m/s) does not drag the segment speed d
   near(e.segmentSpeed(0, T0 + 30_000), 10, 0.05);
   near(e.jeeps(T0 + 30_000)[0].route_m, 205, 0.5); // position still updates
 });
+
+test('SMS fallback jeep: stale after 150 s, hidden after 600 s, source exposed', () => {
+  const e = engine();
+  e.update(row(500, T0, { source: 'sms' }), T0);
+  assert.equal(e.jeeps(T0)[0].source, 'sms');
+  assert.equal(e.jeeps(T0 + 149_000)[0].stale, false);
+  assert.equal(e.jeeps(T0 + 151_000)[0].stale, true);
+  assert.equal(e.jeeps(T0 + 599_000).length, 1);
+  assert.equal(e.jeeps(T0 + 601_000).length, 0);
+});
+
+test('an MQTT point after an SMS point goes back to the short windows', () => {
+  const e = engine();
+  e.update(row(500, T0, { source: 'sms' }), T0);
+  e.update(row(600, T0 + 60_000), T0 + 60_000);
+  assert.equal(e.jeeps(T0 + 119_000)[0].stale, false);
+  assert.equal(e.jeeps(T0 + 121_000)[0].stale, true);
+  assert.equal(e.jeeps(T0 + 121_000)[0].source, 'mqtt');
+});
+
+test('an SMS older than the live state is ignored', () => {
+  const e = engine();
+  e.update(row(600, T0 + 60_000), T0 + 60_000);
+  assert.equal(e.update(row(300, T0, { source: 'sms' }), T0 + 61_000), null);
+  assert.equal(e.jeeps(T0 + 61_000)[0].source, 'mqtt');
+});
+
+test('an on-route SMS point still gets an ETA', () => {
+  const e = engine();
+  e.update(row(500, T0, { source: 'sms' }), T0);
+  near(etaTo(e, 3, T0), 380);
+});

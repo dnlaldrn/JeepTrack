@@ -7,12 +7,12 @@ const NEW_TRIP_BACKJUMP_M = 500;
 const MIN_MOVING_MPS = 0.5;
 
 export class EtaEngine {
-  constructor({ route, stops, defaultMps = 15 / 3.6, alpha = 0.3, windowMs = 1_800_000, dwellS = 20, staleMs = 60_000, hideMs = 600_000, httpStaleMs = 1_800_000, httpHideMs = 7_200_000, minMps = 1 }) {
+  constructor({ route, stops, defaultMps = 15 / 3.6, alpha = 0.3, windowMs = 1_800_000, dwellS = 20, staleMs = 60_000, hideMs = 600_000, httpStaleMs = 1_800_000, httpHideMs = 7_200_000, smsStaleMs = 150_000, smsHideMs = 600_000, minMps = 1 }) {
     this.route = route;
     this.stops = [...stops].sort((a, b) => a.order_no - b.order_no);
     this.stopIndex = new Map(this.stops.map((s, i) => [s.id, i]));
     this.s = this.stops.map((st) => st.route_m);
-    Object.assign(this, { defaultMps, alpha, windowMs, dwellS, staleMs, hideMs, httpStaleMs, httpHideMs, minMps });
+    Object.assign(this, { defaultMps, alpha, windowMs, dwellS, staleMs, hideMs, httpStaleMs, httpHideMs, smsStaleMs, smsHideMs, minMps });
     this.seg = new Array(Math.max(1, this.s.length - 1)).fill(null); // {v, at}
     this.jeepState = new Map();
   }
@@ -35,8 +35,9 @@ export class EtaEngine {
     if (prev && tsMs <= prev.lastTs) return null; // late/backfilled point: stored, but no effect on live state
     const m = row.eta_eligible ? projectToRoute(this.route, row.lat, row.lon) : null;
     // A real phone may sit still and report rarely, so it gets longer stale/hide windows than the simulator.
-    const phone = row.source === 'http';
-    const base = { lastTs: tsMs, lastSeen: nowMs, lat: row.lat, lon: row.lon, speed: row.speed_mps, staleMs: phone ? this.httpStaleMs : this.staleMs, hideMs: phone ? this.httpHideMs : this.hideMs };
+    // SMS fallback points arrive about once a minute, so they also get longer windows than the 10-s MQTT stream.
+    const [staleMs, hideMs] = { http: [this.httpStaleMs, this.httpHideMs], sms: [this.smsStaleMs, this.smsHideMs] }[row.source] ?? [this.staleMs, this.hideMs];
+    const base = { lastTs: tsMs, lastSeen: nowMs, lat: row.lat, lon: row.lon, speed: row.speed_mps, staleMs, hideMs, source: row.source };
     if (!m || m.distM > MAX_MATCH_DIST_M) {
       // Low accuracy or off the route: still shown on the map, but no ETA and no speed sample.
       const st = { ...base, routeM: null, onRoute: false };
@@ -63,7 +64,7 @@ export class EtaEngine {
   }
 
   view(jeep_id, st, nowMs) {
-    return { jeep_id, lat: st.lat, lon: st.lon, route_m: st.routeM, on_route: st.onRoute, speed: st.speed, last_seen: st.lastSeen, stale: nowMs - st.lastSeen > st.staleMs, hide_ms: st.hideMs };
+    return { jeep_id, lat: st.lat, lon: st.lon, route_m: st.routeM, on_route: st.onRoute, speed: st.speed, last_seen: st.lastSeen, stale: nowMs - st.lastSeen > st.staleMs, hide_ms: st.hideMs, source: st.source };
   }
 
   visible(nowMs) {

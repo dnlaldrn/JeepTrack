@@ -16,14 +16,15 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ids", default="101-110")
     lo, hi = map(int, ap.parse_args().ids.split("-"))
-    tokens = {}
+    tokens, sms_keys = {}, {}
     for jid in range(lo, hi + 1):
         out = subprocess.run(["node", "--env-file=../.env", "scripts/add-jeep.js", "--id", str(jid), "--plate", f"SIM-{jid}", "--json"],
                              cwd=SERVER, check=True, capture_output=True, text=True).stdout
-        tokens[str(jid)] = json.loads(out.strip().splitlines()[-1])["token"]
+        added = json.loads(out.strip().splitlines()[-1])
+        tokens[str(jid)], sms_keys[str(jid)] = added["token"], added["sms_key"]
         print(f"registered jeep {jid}")
     existing = load_fleet() if FLEET_PATH.exists() else {}
-    save_fleet(FLEET_PATH, {**existing, **merge_seed(existing, tokens)})
+    save_fleet(FLEET_PATH, {**existing, **merge_seed(existing, tokens, sms_keys)})
     print(f"wrote {FLEET_PATH}")
 
 

@@ -22,6 +22,7 @@ const fmtEta = (s) => (s < 60 ? 'arriving' : `${Math.round(s / 60)} min`);
 function jeepIcon(d) {
   const parts = [String(d.jeep_id)];
   if (d.on_route === false) parts.push('off route');
+  if (d.source === 'sms') parts.push('via SMS');
   if (d.stale) parts.push(`${minsAgo(d.last_seen)}m ago`);
   const cls = `jeep-icon${d.stale ? ' stale' : ''}${d.on_route === false ? ' off-route' : ''}`;
   return L.divIcon({ className: cls, html: parts.join(' · '), iconAnchor: [14, 10] });

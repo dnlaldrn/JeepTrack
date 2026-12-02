@@ -13,3 +13,11 @@ simulator/.fleet.json
 eval/out/
 .superpowers/
 *.egg-info/
+
+# Android driver app
+android/driver/local.properties
+android/driver/.gradle/
+android/driver/.kotlin/
+android/driver/app/build/
+android/driver/build/
+android/driver/app/src/main/res/raw/dev_ca.crt
